@@ -99,7 +99,7 @@ chmod +x build_app.sh build_dmg.sh
 ./build_app.sh
 
 # 打包为可分发 .dmg 安装镜像（含 SHA256 校验）
-./build_dmg.sh 1.0.0
+./build_dmg.sh 1.0.1
 ```
 
 ## 致谢与协议
