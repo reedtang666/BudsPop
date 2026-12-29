@@ -95,7 +95,7 @@ final class BudsPopApp: NSObject, NSApplicationDelegate {
 
         popover = NSPopover()
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(
+        let hosting = NSHostingController(
             rootView: MenuBarPopoverView(
                 store: store,
                 onPreviewPopup: { [weak self] in
@@ -141,6 +141,8 @@ final class BudsPopApp: NSObject, NSApplicationDelegate {
                 }
             )
         )
+        hosting.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = hosting
     }
 
     private func observeStatusBarDisplay() {
