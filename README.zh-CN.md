@@ -16,6 +16,10 @@
   <a href="https://github.com/reedtang666/BudsPop/releases/latest">
     <img src="https://img.shields.io/badge/下载_macOS_版本-DMG-0071E3?style=for-the-badge&logo=apple&logoColor=white" alt="下载 macOS 版本" />
   </a>
+  &nbsp;
+  <a href="https://budspop.vercel.app/">
+    <img src="https://img.shields.io/badge/在线体验-budspop.vercel.app-1D1D1F?style=for-the-badge&logo=vercel&logoColor=white" alt="在线交互体验" />
+  </a>
 </p>
 
 <p>
@@ -25,7 +29,7 @@
 </p>
 
 <p>
-  <a href="README.md">English</a> &nbsp;·&nbsp; <strong>简体中文</strong>
+  <a href="README.md">English</a> &nbsp;·&nbsp; <strong>简体中文</strong> &nbsp;·&nbsp; <a href="https://budspop.vercel.app/">在线模拟官网</a>
 </p>
 
 </div>
