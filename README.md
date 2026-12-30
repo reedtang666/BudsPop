@@ -103,7 +103,7 @@ chmod +x build_app.sh build_dmg.sh
 ./build_app.sh
 
 # Package distributable .dmg with SHA256 checksums
-./build_dmg.sh 1.0.1
+./build_dmg.sh 1.0.2
 ```
 
 ## Credits & License

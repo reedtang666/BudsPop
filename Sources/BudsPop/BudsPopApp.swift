@@ -11,6 +11,9 @@ final class BudsPopApp: NSObject, NSApplicationDelegate {
     private var store: EarbudStore!
     private var monitor: BluetoothMonitor!
     private var popupController: PopupWindowController!
+    private var updateManager: UpdateManager!
+    private var updateWindowController: UpdateWindowController!
+    private var aboutWindowController: AboutWindowController!
     private var hotKeyManager: GlobalHotKeyManager!
     private var cancellables = Set<AnyCancellable>()
     private var appearanceObservation: NSKeyValueObservation?
@@ -25,6 +28,17 @@ final class BudsPopApp: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         store = EarbudStore()
+        updateManager = UpdateManager()
+        updateWindowController = UpdateWindowController(updateManager: updateManager)
+        aboutWindowController = AboutWindowController(
+            updateManager: updateManager,
+            onCheckForUpdates: { [weak self] in
+                self?.triggerCheckForUpdates()
+            }
+        )
+        updateManager.onShouldPresentUpdateWindow = { [weak self] in
+            self?.updateWindowController.show()
+        }
         monitor = BluetoothMonitor(store: store)
         popupController = PopupWindowController(
             store: store,
@@ -60,11 +74,27 @@ final class BudsPopApp: NSObject, NSApplicationDelegate {
 
         setupMenuBar()
         observeStatusBarDisplay()
+        updateManager.startBackgroundChecks()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        updateManager?.stopBackgroundChecks()
+        updateManager?.performPendingInstallOnQuitIfNeeded()
         hotKeyManager?.unregister()
         monitor?.shutdown()
+    }
+
+    private func triggerCheckForUpdates() {
+        popover.performClose(nil)
+        updateWindowController.show()
+        Task { [weak self] in
+            await self?.updateManager.checkForUpdates(interactive: true)
+        }
+    }
+
+    private func openAboutWindow() {
+        popover.performClose(nil)
+        aboutWindowController.show()
     }
 
     private func handleGlobalHotKey() {
@@ -98,6 +128,7 @@ final class BudsPopApp: NSObject, NSApplicationDelegate {
         let hosting = NSHostingController(
             rootView: MenuBarPopoverView(
                 store: store,
+                updateManager: updateManager,
                 onPreviewPopup: { [weak self] in
                     guard let self else { return }
                     if self.store.leftBattery == nil && self.store.rightBattery == nil {
@@ -135,6 +166,12 @@ final class BudsPopApp: NSObject, NSApplicationDelegate {
                 },
                 onPickCustomImage: { [weak self] in
                     self?.pickCustomThemeImage()
+                },
+                onCheckForUpdates: { [weak self] in
+                    self?.triggerCheckForUpdates()
+                },
+                onOpenAbout: { [weak self] in
+                    self?.openAboutWindow()
                 },
                 onQuit: {
                     NSApp.terminate(nil)

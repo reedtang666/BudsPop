@@ -9,6 +9,7 @@ private enum MenuPage {
 
 public struct MenuBarPopoverView: View {
     @ObservedObject public var store: EarbudStore
+    @ObservedObject public var updateManager: UpdateManager
     public var onPreviewPopup: () -> Void
     public var onToggleConnect: () -> Void
     public var onRefreshBattery: () -> Void
@@ -20,6 +21,8 @@ public struct MenuBarPopoverView: View {
     public var onToggleWearDetection: (Bool) -> Void
     public var onToggleDualConnection: (Bool) -> Void
     public var onPickCustomImage: () -> Void
+    public var onCheckForUpdates: () -> Void
+    public var onOpenAbout: () -> Void
     public var onQuit: () -> Void
 
     @State private var page: MenuPage = .main
@@ -190,7 +193,7 @@ public struct MenuBarPopoverView: View {
 
             hairline
 
-            // 5. 极简底栏（预览弹窗 · 设置… · 退出）
+            // 5. 极简底栏（预览弹窗 · 设置… · 更多菜单 ⋯）
             HStack {
                 Button(action: onPreviewPopup) {
                     HStack(spacing: 5) {
@@ -206,7 +209,7 @@ public struct MenuBarPopoverView: View {
 
                 Spacer()
 
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     Button(action: { page = .settings }) {
                         HStack(spacing: 4) {
                             Image(systemName: "gearshape")
@@ -219,13 +222,42 @@ public struct MenuBarPopoverView: View {
                     }
                     .buttonStyle(.plain)
 
-                    Button(action: onQuit) {
-                        Text("退出")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.tertiary)
-                            .contentShape(Rectangle())
+                    Menu {
+                        Button(updateManager.hasUpdateBadge ? "发现新版本，立即查看…" : "检查更新…") {
+                            onCheckForUpdates()
+                        }
+                        Button("关于 BudsPop") {
+                            onOpenAbout()
+                        }
+                        Divider()
+                        Button("访问官网 (budspop.vercel.app)") {
+                            NSWorkspace.shared.open(AppLinks.websiteURL)
+                        }
+                        Button("GitHub 开源仓库") {
+                            NSWorkspace.shared.open(AppLinks.githubURL)
+                        }
+                        Divider()
+                        Button("退出 BudsPop") {
+                            onQuit()
+                        }
+                    } label: {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: "ellipsis.circle")
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            if updateManager.hasUpdateBadge {
+                                Circle()
+                                    .fill(Color.accentColor)
+                                    .frame(width: 5.5, height: 5.5)
+                                    .offset(x: 2, y: -1)
+                            }
+                        }
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("检查更新、关于 BudsPop 与退出")
                 }
             }
         }
@@ -588,6 +620,40 @@ public struct MenuBarPopoverView: View {
                     "开机自动启动",
                     isOn: Binding(get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) })
                 )
+                cleanToggleRow("自动下载并安装更新", isOn: $updateManager.autoDownloadAndInstall)
+            }
+
+            hairline
+
+            // 分组三：版本与关于直达
+            HStack {
+                Text("v\(updateManager.currentVersionString)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+
+                Spacer()
+
+                HStack(spacing: 12) {
+                    Button("检查更新") { onCheckForUpdates() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(updateManager.hasUpdateBadge ? Color.accentColor : Color.secondary)
+
+                    Button("官网") { NSWorkspace.shared.open(AppLinks.websiteURL) }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+
+                    Button("GitHub") { NSWorkspace.shared.open(AppLinks.githubURL) }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+
+                    Button("关于") { onOpenAbout() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if showDebugLogs {
