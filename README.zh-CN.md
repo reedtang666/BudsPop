@@ -13,7 +13,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/reedtang666/BudsPop/releases/latest">
+  <a href="https://github.com/reedtang666/BudsPop/releases/latest/download/BudsPop-macOS.dmg">
     <img src="https://img.shields.io/badge/下载_macOS_版本-DMG-0071E3?style=for-the-badge&logo=apple&logoColor=white" alt="下载 macOS 版本" />
   </a>
   &nbsp;
