@@ -1,9 +1,5 @@
 <div align="center">
 
-<img src="docs/images/menubar-states.png" width="100%" alt="BudsPop Ring-Trio menu bar states in Dark and Light macOS appearance" />
-
-<br /><br />
-
 <img src="docs/images/app-icon.png" width="88" height="88" alt="BudsPop App Icon" />
 
 <h1>BudsPop</h1>
@@ -36,24 +32,28 @@
 
 <br />
 
-## Menu Bar Control Center
-
-Built natively with SwiftUI and AppKit to match macOS Control Center — three focused views for daily noise control, hardware toggles, and appearance settings.
-
-<p align="center">
-  <img src="docs/images/menubar-showcase.png" width="100%" alt="BudsPop macOS menu bar popover: More Controls, Settings, and Main Control Center" />
-</p>
-
 ## Popups, Notch Capsule & Custom Themes
 
 Open your TWS charging case or connect your over-ear headphones for an instant AirPods-style floating card or a top notch capsule. TWS earbuds include 5 original themes, while over-ear headphones feature 4 dedicated pure-vector themes (**Glass / Studio White / Obsidian / Aurora Blue**) — both supporting custom local PNG, JPG, HEIC, WebP, or silent GIF animations with live in-settings preview.
 
 <p align="center">
-  <img src="docs/images/themes-showcase.png" width="100%" alt="BudsPop 5 built-in themes and top notch capsule" />
+  <img src="docs/images/sony-over-ear-showcase.png" width="100%" alt="BudsPop Sony MDR v2 over-ear 4 vector themes, notch capsule, and single-ring menu bar" />
 </p>
 
 <p align="center">
-  <img src="docs/images/sony-over-ear-showcase.png" width="100%" alt="BudsPop Sony WH-CH720N pure-vector over-ear popup and single-ring menu bar preview" />
+  <img src="docs/images/themes-showcase.png" width="100%" alt="BudsPop 5 built-in TWS themes and top notch capsule" />
+</p>
+
+## Menu Bar Control Center
+
+Built natively with SwiftUI and AppKit to match macOS Control Center — three focused views for daily noise control, hardware toggles, and appearance settings, paired with a live adaptive battery indicator in your menu bar.
+
+<p align="center">
+  <img src="docs/images/menubar-showcase.png" width="100%" alt="BudsPop macOS menu bar popover: More Controls, Settings, and Main Control Center" />
+</p>
+
+<p align="center">
+  <img src="docs/images/menubar-states.png" width="100%" alt="BudsPop Ring-Trio menu bar states in Dark and Light macOS appearance" />
 </p>
 
 ## Features

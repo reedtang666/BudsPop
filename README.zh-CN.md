@@ -1,9 +1,5 @@
 <div align="center">
 
-<img src="docs/images/menubar-states.png" width="100%" alt="BudsPop 环形三电顶栏深浅色全状态预览" />
-
-<br /><br />
-
 <img src="docs/images/app-icon.png" width="88" height="88" alt="BudsPop 应用图标" />
 
 <h1>BudsPop</h1>
@@ -36,24 +32,28 @@
 
 <br />
 
-## 菜单栏控制中心
-
-纯原生 SwiftUI + AppKit 打造，贴合 macOS 控制中心视觉节奏——主控页、更多控制与偏好设置三页分层，高频操作一触即达。
-
-<p align="center">
-  <img src="docs/images/menubar-showcase.png" width="100%" alt="BudsPop 菜单栏面板：更多控制、偏好设置与主控页" />
-</p>
-
 ## 开盒 / 连接弹窗、刘海胶囊与自定义主题
 
 TWS 耳机开盖即弹 AirPods 风格毛玻璃卡片或顶部刘海胶囊（内置 5 套原创主题）；头戴式耳机连接即弹纯矢量头戴卡片（内置 **毛玻璃 / 柔光白 / 曜石黑 / 极光蓝** 4 套独立主题）。两种形态均支持导入本地 PNG / JPG / HEIC / WebP 与无声 GIF 动图，并可在设置页实时预览换肤。
 
 <p align="center">
-  <img src="docs/images/themes-showcase.png" width="100%" alt="BudsPop 5 套内置弹窗主题与顶部刘海胶囊" />
+  <img src="docs/images/sony-over-ear-showcase.png" width="100%" alt="BudsPop Sony MDR v2 头戴式 4 套纯矢量主题、刘海胶囊与单电环顶栏" />
 </p>
 
 <p align="center">
-  <img src="docs/images/sony-over-ear-showcase.png" width="100%" alt="BudsPop Sony WH-CH720N 头戴式纯矢量弹窗与单电环顶栏预览" />
+  <img src="docs/images/themes-showcase.png" width="100%" alt="BudsPop 5 套内置 TWS 弹窗主题与顶部刘海胶囊" />
+</p>
+
+## 菜单栏控制中心
+
+纯原生 SwiftUI + AppKit 打造，贴合 macOS 控制中心视觉节奏——主控页、更多控制与偏好设置三页分层，高频操作一触即达，顶部状态栏按耳机形态自动切换「环形三电」与「单电环」。
+
+<p align="center">
+  <img src="docs/images/menubar-showcase.png" width="100%" alt="BudsPop 菜单栏面板：更多控制、偏好设置与主控页" />
+</p>
+
+<p align="center">
+  <img src="docs/images/menubar-states.png" width="100%" alt="BudsPop 环形三电顶栏深浅色全状态预览" />
 </p>
 
 ## 核心特性
