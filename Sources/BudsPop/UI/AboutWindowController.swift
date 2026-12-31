@@ -86,7 +86,7 @@ private struct AboutBudsPopView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Text("专为 OPPO、OnePlus 与 realme 耳机打造的原生 macOS 开盒弹窗与环形三电控制中心。")
+            Text("专为 OPPO、OnePlus、realme 与 Sony（MDR v2）耳机打造的原生 macOS 电量弹窗与控制中心。")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

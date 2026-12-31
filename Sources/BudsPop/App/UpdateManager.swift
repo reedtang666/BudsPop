@@ -204,11 +204,11 @@ public final class UpdateManager: ObservableObject {
 
     public init() {
         let info = Bundle.main.infoDictionary
-        let verStr = (info?["CFBundleShortVersionString"] as? String) ?? "1.0.2"
-        let buildStr = (info?["CFBundleVersion"] as? String) ?? "3"
+        let verStr = (info?["CFBundleShortVersionString"] as? String) ?? "1.0.3"
+        let buildStr = (info?["CFBundleVersion"] as? String) ?? "4"
         self.currentVersionString = verStr
         self.currentBuildString = buildStr
-        self.currentVersion = AppVersion(parsing: verStr) ?? AppVersion(parsing: "1.0.2")!
+        self.currentVersion = AppVersion(parsing: verStr) ?? AppVersion(parsing: "1.0.3")!
         self.autoDownloadAndInstall = UserDefaults.standard.object(forKey: Keys.autoDownloadAndInstall) as? Bool ?? false
     }
 

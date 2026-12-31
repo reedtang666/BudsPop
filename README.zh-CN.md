@@ -9,7 +9,7 @@
 <h1>BudsPop</h1>
 
 <p>
-  <strong>让 OPPO / 一加 / 真我耳机在 macOS 上拥有 AirPods 级开盒弹窗与「环形三电」顶栏。</strong>
+  <strong>让 OPPO / 一加 / 真我与 Sony（MDR v2）耳机在 macOS 上拥有 AirPods 级原生弹窗、精准电量顶栏与高频硬件控制。</strong>
 </p>
 
 <p>
@@ -44,41 +44,48 @@
   <img src="docs/images/menubar-showcase.png" width="100%" alt="BudsPop 菜单栏面板：更多控制、偏好设置与主控页" />
 </p>
 
-## 开盒弹窗、刘海胶囊与自定义主题
+## 开盒 / 连接弹窗、刘海胶囊与自定义主题
 
-开盖即弹 AirPods 风格毛玻璃卡片或顶部刘海胶囊；内置 5 套原创主题，并支持导入本地 PNG / JPG / HEIC / WebP 与无声 GIF 动图。
+TWS 耳机开盖即弹 AirPods 风格毛玻璃卡片或顶部刘海胶囊（内置 5 套原创主题）；头戴式耳机连接即弹纯矢量头戴卡片（内置 **毛玻璃 / 柔光白 / 曜石黑 / 极光蓝** 4 套独立主题）。两种形态均支持导入本地 PNG / JPG / HEIC / WebP 与无声 GIF 动图，并可在设置页实时预览换肤。
 
 <p align="center">
   <img src="docs/images/themes-showcase.png" width="100%" alt="BudsPop 5 套内置弹窗主题与顶部刘海胶囊" />
 </p>
 
+<p align="center">
+  <img src="docs/images/sony-over-ear-showcase.png" width="100%" alt="BudsPop Sony WH-CH720N 头戴式纯矢量弹窗与单电环顶栏预览" />
+</p>
+
 ## 核心特性
 
-- **权威 RFCOMM 协议（精准三电、零闪烁）** — 直连欧加系标准经典蓝牙 RFCOMM 控制通道（`0000079A-...` / `00001107-...`），完整握手（`0x0100`）、型号识别（`0x0103`）、精确三电（`0x0106`）、佩戴与开合盖检测（`0x0109`）及事件推送订阅（`0x0204`）。电量与欢律 App 一致，零后台 BLE 扫频耗电。
-- **「环形三电」顶部导航栏** — 顶栏以 `左耳 ⭕ 右耳` 直观呈现三电：左右数字对应双耳，中间彩色进度环代表充电盒（绿 / 橙 / 红分级预警，耳机离盒合盖后自动保留上次盒电并显示柔和灰环）。自动适配深浅顶栏，亦可切换为「单值」或「纯图标」。
-- **按硬件能力驱动的高频控制** — 自动读取耳机 `0x0100` 能力位图动态显隐：降噪 / 自适应 / 通透 / 关闭四模式、4 档降噪深度（智能 / 深度 / 中度 / 轻度）、未佩戴切换降噪轻提示、空间音频（关闭 / 固定 / 头部跟踪）、游戏低延迟、佩戴检测与设备双连管理。
-- **零打扰桌面体验** — 全屏看剧/游戏自动静默、低电量自动提醒（20% / 10% 去重）、原生 Carbon 全局快捷键 `⌘⇧E` 随时呼出弹窗（无需辅助功能权限）、原生 `SMAppService` 开机自启。
+- **欧加 + 索尼双引擎 RFCOMM 协议（零闪烁、零 BLE 扫频）** — 欧加系直连 `0000079A-...` / `00001107-...` 通道读取精确三电与硬件位图；索尼系直连 MDR v2 控制通道（`956C7B26-...`，绝不触碰旧款 v1），支持型号/固件读取、精准电量与按键事件实时推送。
+- **自适应顶栏电量图标** — 连接欧加 TWS 自动展示「环形三电（`左耳 ⭕ 右耳`）」；连接索尼头戴自动切换为「单电环（`⭕🎧 100`）」，均支持自动适配深浅顶栏及「纯图标」模式。
+- **按硬件能力驱动的高频控制** —
+  - **欧加系**：降噪 / 自适应 / 通透 / 关闭四模式、4 档降噪深度、空间音频、游戏低延迟、佩戴检测与设备双连管理。
+  - **索尼 MDR v2**：降噪 / 环境声（1–20 档通透滑块 + 关注语音）/ 关闭、9 档均衡器 EQ 预设、DSEE 声音增强、蓝牙连接质量（音质优先 / 稳定优先）、双设备连接开关与防误触远程关机。
+- **零打扰桌面体验** — 全屏看剧/游戏自动静默、低电量自动提醒（20% / 10% 去重）、原生 Carbon 免权限双全局快捷键（**`⌘⇧E`** 随时呼出弹窗、**`⌘⇧N`** 一键切换降噪 ↔ 通透）、原生 `SMAppService` 开机自启与内置检查更新。
 
 ## 支持型号
 
-已在 **OPPO Enco Free4（丹拿版）** 完成全流程实机验证。凡支持标准欧加 RFCOMM 协议的 OPPO / OnePlus / realme 耳机均可通过能力位图自动适配，并内置 32 款常见型号档案：
+已在 **OPPO Enco Free4（丹拿版）** 与 **Sony WH-CH720N（固件 1.1.4）** 完成全流程实机验证。凡支持标准欧加 RFCOMM 协议的 OPPO / OnePlus / realme 耳机，以及支持 **Sony MDR v2** 协议的主流新款索尼耳机（不含 XM3 等老款 v1 机型）均可自动适配：
 
 <details>
-<summary>展开查看 32 款预置 OPPO / OnePlus / realme 型号</summary>
+<summary>展开查看预置支持的 OPPO / OnePlus / realme / Sony 机型</summary>
 
 <br />
 
 | 品牌 | 支持型号 |
 | :--- | :--- |
-| **OPPO** | Enco Free4（丹拿版）、Enco Free3、Enco Free2、Enco X4、Enco X2、Enco X、Enco Air5 Pro、Enco Air5、Enco Air3 Pro、Enco Air2 Pro、Enco Buds3 Pro、Enco Buds2、Enco Buds |
+| **OPPO** | Enco Free4（丹拿版，实机验证）、Enco Free3、Enco Free2、Enco X4、Enco X2、Enco X、Enco Air5 Pro、Enco Air5、Enco Air3 Pro、Enco Air2 Pro、Enco Buds3 Pro、Enco Buds2、Enco Buds |
 | **OnePlus** | Buds Pro 4、Buds Pro 3、Buds Pro 2、Buds 4、Buds 3、Nord Buds 4 Pro、Nord Buds 3 Pro、Nord Buds 3、Nord Buds 3r、Buds Clip |
 | **realme** | Buds Air8 Pro、Buds Air8、Buds Air7 Pro、Buds Air7、Buds Air6 Pro、Buds Air6、Buds T310、Buds T300、Buds T200 Lite |
+| **Sony (MDR v2)** | **WH-CH720N（实机验证）**，以及兼容标准 MDR v2 协议的 WH-1000XM5、WH-1000XM6、WF-1000XM5、ULT WEAR、LinkBuds 等（不支持老款 v1 机型） |
 
 </details>
 
 ## 安装使用
 
-**系统要求**：macOS 14 Sonoma 及以上，且已在「系统设置 → 蓝牙」配对 OPPO / OnePlus / realme 耳机。
+**系统要求**：macOS 14 Sonoma 及以上，且已在「系统设置 → 蓝牙」配对 OPPO / OnePlus / realme 或 Sony（MDR v2）耳机。
 
 1. 前往 [Releases](https://github.com/reedtang666/BudsPop/releases/latest) 下载最新 `BudsPop-*-macOS.dmg`。
 2. 双击镜像，将 **BudsPop** 拖入 **Applications** 文件夹。
@@ -103,14 +110,14 @@ chmod +x build_app.sh build_dmg.sh
 ./build_app.sh
 
 # 打包为可分发 .dmg 安装镜像（含 SHA256 校验）
-./build_dmg.sh 1.0.2
+./build_dmg.sh 1.0.3
 ```
 
 ## 致谢与协议
 
-本项目为独立开源工具，与 OPPO / OnePlus / realme / Apple 无关联。
+本项目为独立开源工具，与 OPPO / OnePlus / realme / Sony / Apple 无关联。
 
-- 协议研究参考：[QuickBuds](https://github.com/spizganed/QuickBuds)、[OPPO-Pods-for-macOS](https://github.com/ssigpoy/OPPO-Pods-for-macOS)、[OPPO-Pods-Connect](https://github.com/SleepyEr1c/OPPO-Pods-Connect) 与 [buds-control](https://github.com/junedkhatri31/buds-control)。
+- 协议研究参考：[QuickBuds](https://github.com/spizganed/QuickBuds)、[OPPO-Pods-for-macOS](https://github.com/ssigpoy/OPPO-Pods-for-macOS)、[OPPO-Pods-Connect](https://github.com/SleepyEr1c/OPPO-Pods-Connect)、[buds-control](https://github.com/junedkhatri31/buds-control) 与 [SonyHeadphonesClient](https://github.com/mos9527/SonyHeadphonesClient)。
 - 顶栏环形图标与克制风格灵感参考：[Status Trio](https://github.com/lingyired/status-trio)。
 
 基于 [MIT License](LICENSE) 开源。

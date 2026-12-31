@@ -72,6 +72,58 @@ public enum SpatialAudioMode: UInt8, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public enum SonyEQPreset: UInt8, CaseIterable, Identifiable, Sendable {
+    case off = 0x00
+    case bright = 0x10
+    case excited = 0x11
+    case mellow = 0x12
+    case relaxed = 0x13
+    case vocal = 0x14
+    case trebleBoost = 0x15
+    case bassBoost = 0x16
+    case speech = 0x17
+    case manual = 0xA0
+    case custom1 = 0xA1
+    case custom2 = 0xA2
+
+    public var id: UInt8 { rawValue }
+
+    public static var quickPresets: [SonyEQPreset] {
+        [.off, .excited, .bright, .mellow, .relaxed, .vocal, .bassBoost, .trebleBoost, .speech]
+    }
+
+    public var title: String {
+        switch self {
+        case .off: "关闭"
+        case .bright: "欢快"
+        case .excited: "激昂"
+        case .mellow: "柔和"
+        case .relaxed: "放松"
+        case .vocal: "人声"
+        case .trebleBoost: "高音增强"
+        case .bassBoost: "低音增强"
+        case .speech: "演讲"
+        case .manual: "手动"
+        case .custom1: "自定义 1"
+        case .custom2: "自定义 2"
+        }
+    }
+}
+
+public enum SonyConnectionQuality: UInt8, CaseIterable, Identifiable, Sendable {
+    case soundQuality = 0x00
+    case stableConnection = 0x01
+
+    public var id: UInt8 { rawValue }
+
+    public var title: String {
+        switch self {
+        case .soundQuality: "音质优先"
+        case .stableConnection: "稳定优先"
+        }
+    }
+}
+
 public struct ConnectedHostDevice: Equatable, Identifiable, Sendable {
     public let address: String
     public let name: String
@@ -82,12 +134,35 @@ public struct ConnectedHostDevice: Equatable, Identifiable, Sendable {
     public var id: String { address }
 }
 
+public enum DeviceFormFactor: String, Equatable, Sendable {
+    case tws
+    case overEar
+}
+
+public enum HeadphoneProtocolKind: String, Equatable, Sendable {
+    case oppo
+    case sonyMDRv2
+}
+
 public struct PairedEarbudInfo: Equatable, Identifiable, Sendable {
     public let address: String
     public let name: String
     public let isConnected: Bool
+    public let protocolKind: HeadphoneProtocolKind
 
     public var id: String { address }
+
+    public init(
+        address: String,
+        name: String,
+        isConnected: Bool,
+        protocolKind: HeadphoneProtocolKind = .oppo
+    ) {
+        self.address = address
+        self.name = name
+        self.isConnected = isConnected
+        self.protocolKind = protocolKind
+    }
 }
 
 public enum MenuBarDisplayStyle: String, CaseIterable, Identifiable, Sendable {
@@ -159,6 +234,34 @@ public enum PopupTheme: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public enum OverEarPopupTheme: String, CaseIterable, Identifiable, Sendable {
+    case glass = "glass"
+    case studioWhite = "studio_white"
+    case obsidian = "obsidian"
+    case auroraBlue = "aurora_blue"
+    case custom = "custom"
+
+    public var id: String { rawValue }
+
+    public static var builtInThemes: [OverEarPopupTheme] {
+        [.glass, .studioWhite, .obsidian, .auroraBlue]
+    }
+
+    public var shortTitle: String {
+        switch self {
+        case .glass: "毛玻璃"
+        case .studioWhite: "柔光白"
+        case .obsidian: "曜石黑"
+        case .auroraBlue: "极光蓝"
+        case .custom: "自定义"
+        }
+    }
+
+    public var isLightBackdrop: Bool {
+        self == .studioWhite
+    }
+}
+
 public enum LinkPhase: Equatable, Sendable {
     case disconnected
     case connecting
@@ -178,16 +281,28 @@ public final class EarbudStore: ObservableObject {
     @Published public var deviceName: String = "未连接耳机"
     @Published public var deviceAddress: String = ""
     @Published public var productID: String?
+    @Published public var firmwareVersion: String?
+    @Published public var formFactor: DeviceFormFactor = .tws
+    @Published public var protocolKind: HeadphoneProtocolKind = .oppo
     @Published public var capabilities: EarbudCapabilities = .full
     @Published public var availableDevices: [PairedEarbudInfo] = []
 
     @Published public var leftBattery: BatteryReading?
     @Published public var rightBattery: BatteryReading?
     @Published public var caseBattery: BatteryReading?
+    /// 头戴式单电池读数（如 Sony WH-CH720N）
+    @Published public var singleBattery: BatteryReading?
     /// 耳机离盒合盖后充电盒不再上报电量时，保留上次读数并标记为历史值
     @Published public var isCaseBatteryStale: Bool = false
     @Published public var noiseMode: NoiseControlMode = .off
     @Published public var noiseDepth: NoiseDepth = .deep
+    /// Sony 环境声通透等级（1...20）与语音聚焦开关
+    @Published public var ambientLevel: Int = 12
+    @Published public var focusOnVoice: Bool = false
+    /// Sony 扩展音质与连接控制
+    @Published public var sonyEQPreset: SonyEQPreset = .off
+    @Published public var sonyDSEE: Bool = false
+    @Published public var sonyConnectionQuality: SonyConnectionQuality = .soundQuality
     @Published public var spatialAudio: SpatialAudioMode = .off
     @Published public var gameMode: Bool = false
     @Published public var wearDetection: Bool = false
@@ -223,6 +338,12 @@ public final class EarbudStore: ObservableObject {
     @Published public var customThemeImagePath: String {
         didSet { UserDefaults.standard.set(customThemeImagePath, forKey: "customThemeImagePath") }
     }
+    @Published public var overEarTheme: OverEarPopupTheme {
+        didSet { UserDefaults.standard.set(overEarTheme.rawValue, forKey: "overEarTheme") }
+    }
+    @Published public var overEarCustomThemeImagePath: String {
+        didSet { UserDefaults.standard.set(overEarCustomThemeImagePath, forKey: "overEarCustomThemeImagePath") }
+    }
     @Published public var disableInFullscreen: Bool {
         didSet { UserDefaults.standard.set(disableInFullscreen, forKey: "disableInFullscreen") }
     }
@@ -245,6 +366,8 @@ public final class EarbudStore: ObservableObject {
         self.popupStyle = PopupStyle(rawValue: ud.string(forKey: "popupStyle") ?? "") ?? .card
         self.popupTheme = PopupTheme(rawValue: ud.string(forKey: "popupTheme") ?? "") ?? .classicSilver
         self.customThemeImagePath = ud.string(forKey: "customThemeImagePath") ?? ""
+        self.overEarTheme = OverEarPopupTheme(rawValue: ud.string(forKey: "overEarTheme") ?? "") ?? .glass
+        self.overEarCustomThemeImagePath = ud.string(forKey: "overEarCustomThemeImagePath") ?? ""
         self.disableInFullscreen = ud.object(forKey: "disableInFullscreen") as? Bool ?? true
         self.menuBarStyle = MenuBarDisplayStyle(rawValue: ud.string(forKey: "menuBarStyle") ?? "") ?? .ringTrio
         self.enableLowBatteryAlert = ud.object(forKey: "enableLowBatteryAlert") as? Bool ?? true
@@ -253,15 +376,27 @@ public final class EarbudStore: ObservableObject {
     }
 
     public func setLaunchAtLogin(_ enabled: Bool) {
+        let bundlePath = Bundle.main.bundlePath
+        if enabled && !bundlePath.hasPrefix("/Applications/") {
+            launchAtLogin = false
+            showNotice("请先将 BudsPop.app 移入「应用程序」文件夹后再开启自启", duration: 4.0)
+            appendLog(summary: "开机自启跳过：当前路径 \(bundlePath) 不在 /Applications")
+            return
+        }
         do {
             if enabled {
                 try SMAppService.mainApp.register()
             } else {
                 try SMAppService.mainApp.unregister()
             }
-            launchAtLogin = (SMAppService.mainApp.status == .enabled)
+            let status = SMAppService.mainApp.status
+            launchAtLogin = (status == .enabled)
+            if enabled && status == .requiresApproval {
+                showNotice("请在「系统设置 → 通用 → 登录项」中允许 BudsPop", duration: 4.0)
+            }
         } catch {
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
+            showNotice("开机自启设置失败：请确保应用位于「应用程序」文件夹", duration: 4.0)
             appendLog(summary: "开机自启设置失败：\(error.localizedDescription)")
         }
     }
@@ -284,6 +419,28 @@ public final class EarbudStore: ObservableObject {
         }
     }
 
+    public var hasAnyBattery: Bool {
+        if formFactor == .overEar {
+            return singleBattery != nil
+        }
+        return leftBattery != nil || rightBattery != nil || caseBattery != nil
+    }
+
+    public func resetBatteryAndRuntimeState() {
+        leftBattery = nil
+        rightBattery = nil
+        caseBattery = nil
+        singleBattery = nil
+        isCaseBatteryStale = false
+        firmwareVersion = nil
+        connectedHosts = []
+    }
+
+    public func applySingleBattery(_ reading: BatteryReading) {
+        singleBattery = reading
+        lastUpdated = Date()
+    }
+
     public func applyBattery(_ snap: BatterySnapshot) {
         if let l = snap.left { leftBattery = l }
         if let r = snap.right { rightBattery = r }
@@ -298,6 +455,14 @@ public final class EarbudStore: ObservableObject {
     }
 
     public func loadDemoData() {
+        if formFactor == .overEar {
+            singleBattery = BatteryReading(level: 100, isCharging: false)
+            noiseMode = .noiseCancellation
+            ambientLevel = 12
+            isLidOpen = true
+            lastUpdated = Date()
+            return
+        }
         leftBattery = BatteryReading(level: 100, isCharging: true)
         rightBattery = BatteryReading(level: 100, isCharging: true)
         caseBattery = BatteryReading(level: 90, isCharging: false)

@@ -60,9 +60,14 @@ final class BudsPopApp: NSObject, NSApplicationDelegate {
             self?.popupController.showPopup(autoDismiss: true)
         }
 
-        hotKeyManager = GlobalHotKeyManager { [weak self] in
-            self?.handleGlobalHotKey()
-        }
+        hotKeyManager = GlobalHotKeyManager(
+            onTrigger: { [weak self] in
+                self?.handleGlobalHotKey()
+            },
+            onToggleANC: { [weak self] in
+                self?.handleToggleANCHotKey()
+            }
+        )
         hotKeyManager.setEnabled(store.enableGlobalHotKey)
         store.$enableGlobalHotKey
             .dropFirst()
@@ -104,9 +109,20 @@ final class BudsPopApp: NSObject, NSApplicationDelegate {
         }
         if store.isConnectedClassic {
             monitor.manualRefreshBattery()
-        } else if store.leftBattery == nil && store.rightBattery == nil {
+        } else if !store.hasAnyBattery {
             store.loadDemoData()
         }
+        popupController.showPopup(autoDismiss: true, isPreview: true)
+    }
+
+    private func handleToggleANCHotKey() {
+        guard store.isConnectedClassic, store.capabilities.supportsANC else {
+            return
+        }
+        let nextMode: NoiseControlMode = (store.noiseMode == .transparency) ? .noiseCancellation : .transparency
+        monitor.setNoiseControl(mode: nextMode)
+        let label = (nextMode == .transparency && store.protocolKind == .sonyMDRv2) ? "环境声" : nextMode.title
+        store.showNotice("已切换至\(label)", duration: 2.0)
         popupController.showPopup(autoDismiss: true, isPreview: true)
     }
 
@@ -131,10 +147,17 @@ final class BudsPopApp: NSObject, NSApplicationDelegate {
                 updateManager: updateManager,
                 onPreviewPopup: { [weak self] in
                     guard let self else { return }
-                    if self.store.leftBattery == nil && self.store.rightBattery == nil {
+                    if !self.store.hasAnyBattery {
                         self.store.loadDemoData()
                     }
                     self.popover.performClose(nil)
+                    self.popupController.showPopup(autoDismiss: true, isPreview: true)
+                },
+                onPreviewPopupKeepOpen: { [weak self] in
+                    guard let self else { return }
+                    if !self.store.hasAnyBattery {
+                        self.store.loadDemoData()
+                    }
                     self.popupController.showPopup(autoDismiss: true, isPreview: true)
                 },
                 onToggleConnect: { [weak self] in
@@ -151,6 +174,24 @@ final class BudsPopApp: NSObject, NSApplicationDelegate {
                 },
                 onSelectNoiseDepth: { [weak self] depth in
                     self?.monitor.setNoiseControl(mode: .noiseCancellation, depth: depth)
+                },
+                onSelectAmbientLevel: { [weak self] level in
+                    self?.monitor.setAmbientLevel(level)
+                },
+                onToggleFocusOnVoice: { [weak self] enabled in
+                    self?.monitor.setFocusOnVoice(enabled)
+                },
+                onSelectSonyEQ: { [weak self] preset in
+                    self?.monitor.setSonyEQPreset(preset)
+                },
+                onToggleSonyDSEE: { [weak self] enabled in
+                    self?.monitor.setSonyDSEE(enabled)
+                },
+                onSelectSonyQuality: { [weak self] quality in
+                    self?.monitor.setSonyConnectionQuality(quality)
+                },
+                onPowerOffHeadphone: { [weak self] in
+                    self?.monitor.powerOffSonyHeadphone()
                 },
                 onSelectSpatialAudio: { [weak self] mode in
                     self?.monitor.setSpatialAudio(mode)
@@ -183,15 +224,16 @@ final class BudsPopApp: NSObject, NSApplicationDelegate {
     }
 
     private func observeStatusBarDisplay() {
-        let batteryPub = Publishers.CombineLatest4(
+        let twsBatteryPub = Publishers.CombineLatest4(
             store.$leftBattery,
             store.$caseBattery,
             store.$isCaseBatteryStale,
             store.$rightBattery
         )
-        Publishers.CombineLatest3(store.$isConnectedClassic, store.$menuBarStyle, batteryPub)
+        let overEarPub = Publishers.CombineLatest(store.$formFactor, store.$singleBattery)
+        Publishers.CombineLatest4(store.$isConnectedClassic, store.$menuBarStyle, twsBatteryPub, overEarPub)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _, _, _ in
+            .sink { [weak self] _, _, _, _ in
                 self?.updateStatusBarIcon()
             }
             .store(in: &cancellables)
@@ -214,11 +256,13 @@ final class BudsPopApp: NSObject, NSApplicationDelegate {
         let isDarkBar = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let image = MenuBarIconRenderer.render(
             style: store.menuBarStyle,
+            formFactor: store.formFactor,
             connected: store.isConnectedClassic,
             left: store.leftBattery,
             caseBattery: store.caseBattery,
             caseStale: store.isCaseBatteryStale,
             right: store.rightBattery,
+            singleBattery: store.singleBattery,
             isDarkBar: isDarkBar
         )
         button.title = ""
@@ -244,9 +288,14 @@ final class BudsPopApp: NSObject, NSApplicationDelegate {
         panel.allowedContentTypes = [.png, .jpeg, .gif, .heic, .webP]
         NSApp.activate(ignoringOtherApps: true)
         if panel.runModal() == .OK, let url = panel.url {
-            store.customThemeImagePath = url.path
-            store.popupTheme = .custom
-            if store.leftBattery == nil && store.rightBattery == nil {
+            if store.formFactor == .overEar {
+                store.overEarCustomThemeImagePath = url.path
+                store.overEarTheme = .custom
+            } else {
+                store.customThemeImagePath = url.path
+                store.popupTheme = .custom
+            }
+            if !store.hasAnyBattery {
                 store.loadDemoData()
             }
             popupController.showPopup(autoDismiss: true, isPreview: true)

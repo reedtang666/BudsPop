@@ -11,11 +11,18 @@ public struct MenuBarPopoverView: View {
     @ObservedObject public var store: EarbudStore
     @ObservedObject public var updateManager: UpdateManager
     public var onPreviewPopup: () -> Void
+    public var onPreviewPopupKeepOpen: () -> Void = {}
     public var onToggleConnect: () -> Void
     public var onRefreshBattery: () -> Void
     public var onSelectDevice: (String) -> Void
     public var onSelectNoiseMode: (NoiseControlMode) -> Void
     public var onSelectNoiseDepth: (NoiseDepth) -> Void
+    public var onSelectAmbientLevel: (Int) -> Void = { _ in }
+    public var onToggleFocusOnVoice: (Bool) -> Void = { _ in }
+    public var onSelectSonyEQ: (SonyEQPreset) -> Void = { _ in }
+    public var onToggleSonyDSEE: (Bool) -> Void = { _ in }
+    public var onSelectSonyQuality: (SonyConnectionQuality) -> Void = { _ in }
+    public var onPowerOffHeadphone: () -> Void = {}
     public var onSelectSpatialAudio: (SpatialAudioMode) -> Void
     public var onToggleGameMode: (Bool) -> Void
     public var onToggleWearDetection: (Bool) -> Void
@@ -27,6 +34,7 @@ public struct MenuBarPopoverView: View {
 
     @State private var page: MenuPage = .main
     @State private var showDebugLogs: Bool = false
+    @State private var confirmPowerOff: Bool = false
 
     public var body: some View {
         Group {
@@ -47,7 +55,8 @@ public struct MenuBarPopoverView: View {
 
     private var hasAnyAdvancedControl: Bool {
         let c = store.capabilities
-        return c.supportsSpatialAudio || c.supportsGameMode || c.supportsWearDetection || c.supportsMultiConnect
+        return c.supportsSonyEQ || c.supportsSonyDSEE || c.supportsSonyConnectionQuality || c.supportsRemotePowerOff
+            || c.supportsSpatialAudio || c.supportsGameMode || c.supportsWearDetection || c.supportsMultiConnect
     }
 
     private var hairline: some View {
@@ -134,15 +143,19 @@ public struct MenuBarPopoverView: View {
                 }
             }
 
-            // 2. 三电指标区（左耳 · 充电盒 · 右耳）
-            HStack(spacing: 8) {
-                batteryCell(title: "左耳", reading: store.leftBattery, isStale: false)
-                batteryCell(
-                    title: store.isCaseBatteryStale ? "充电盒·上次" : "充电盒",
-                    reading: store.caseBattery,
-                    isStale: store.isCaseBatteryStale
-                )
-                batteryCell(title: "右耳", reading: store.rightBattery, isStale: false)
+            // 2. 电量指标区（头戴式单电池 vs TWS 环形三电）
+            if store.formFactor == .overEar {
+                overEarBatteryCell(reading: store.singleBattery)
+            } else {
+                HStack(spacing: 8) {
+                    batteryCell(title: "左耳", reading: store.leftBattery, isStale: false)
+                    batteryCell(
+                        title: store.isCaseBatteryStale ? "充电盒·上次" : "充电盒",
+                        reading: store.caseBattery,
+                        isStale: store.isCaseBatteryStale
+                    )
+                    batteryCell(title: "右耳", reading: store.rightBattery, isStale: false)
+                }
             }
 
             // 3. 噪声控制（一体分段槽 + 极简文字深度槽）
@@ -177,7 +190,7 @@ public struct MenuBarPopoverView: View {
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(.primary)
                         Spacer()
-                        Text(advancedSummary.isEmpty ? "空间音频 · 双连" : advancedSummary)
+                        Text(advancedSummary.isEmpty ? (store.protocolKind == .sonyMDRv2 ? "EQ · DSEE · 双连" : "空间音频 · 双连") : advancedSummary)
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -261,6 +274,65 @@ public struct MenuBarPopoverView: View {
                 }
             }
         }
+    }
+
+    private func overEarBatteryCell(reading: BatteryReading?) -> some View {
+        let barColor = batteryColor(for: reading)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center) {
+                HStack(spacing: 6) {
+                    Image(systemName: "headphones")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text("耳机电量")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    if let fw = store.firmwareVersion, !fw.isEmpty {
+                        Text("· 固件 \(fw)")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                Spacer()
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    if reading?.isCharging == true {
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.green)
+                    }
+                    if let r = reading {
+                        Text("\(r.level)")
+                            .font(.system(size: 20, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.primary)
+                            .monospacedDigit()
+                        Text("%")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("--")
+                            .font(.system(size: 17, weight: .medium, design: .rounded))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.10))
+                    if let r = reading {
+                        Capsule()
+                            .fill(barColor)
+                            .frame(width: max(4, geo.size.width * CGFloat(r.level) / 100.0))
+                            .animation(.easeOut(duration: 0.35), value: r.level)
+                    }
+                }
+            }
+            .frame(height: 4)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
     }
 
     private func batteryCell(title: String, reading: BatteryReading?, isStale: Bool) -> some View {
@@ -381,8 +453,53 @@ public struct MenuBarPopoverView: View {
                 .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
+
+            // Sony 环境声等级（1-20 档）+ 关注语音开关
+            if store.noiseMode == .transparency && store.capabilities.supportsAmbientLevel {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Text("环境声等级")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(store.ambientLevel) / 20")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.primary)
+                    }
+
+                    Slider(
+                        value: Binding(
+                            get: { Double(store.ambientLevel) },
+                            set: { newValue in
+                                let rounded = Int(newValue.rounded())
+                                if rounded != store.ambientLevel {
+                                    onSelectAmbientLevel(rounded)
+                                }
+                            }
+                        ),
+                        in: 1...20,
+                        step: 1
+                    )
+                    .controlSize(.small)
+
+                    Toggle(
+                        "关注语音",
+                        isOn: Binding(
+                            get: { store.focusOnVoice },
+                            set: { onToggleFocusOnVoice($0) }
+                        )
+                    )
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .font(.system(size: 11, weight: .medium))
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
-        .opacity(store.linkPhase == .connected ? 1.0 : 0.6)
+        .opacity(store.isConnectedClassic ? 1.0 : 0.6)
         .animation(.easeInOut(duration: 0.18), value: store.noiseMode)
     }
 
@@ -393,6 +510,67 @@ public struct MenuBarPopoverView: View {
         VStack(alignment: .leading, spacing: 13) {
             subpageHeader(title: "更多控制", trailing: EmptyView())
             hairline
+
+            if store.capabilities.supportsSonyEQ {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("均衡器 EQ")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(store.sonyEQPreset.title)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.primary)
+                    }
+
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 3), spacing: 5) {
+                        ForEach(SonyEQPreset.quickPresets) { preset in
+                            let active = (store.sonyEQPreset == preset)
+                            Button(action: { onSelectSonyEQ(preset) }) {
+                                Text(preset.title)
+                                    .font(.system(size: 11, weight: active ? .semibold : .regular))
+                                    .foregroundStyle(active ? Color.white : Color.primary.opacity(0.82))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 5.5)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(active ? Color.accentColor : Color.primary.opacity(0.07))
+                                    )
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+
+            if store.capabilities.supportsSonyConnectionQuality {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("蓝牙连接质量")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 2) {
+                        ForEach(SonyConnectionQuality.allCases) { quality in
+                            let active = (store.sonyConnectionQuality == quality)
+                            Button(action: { onSelectSonyQuality(quality) }) {
+                                Text(quality.title)
+                                    .font(.system(size: 11, weight: active ? .semibold : .regular))
+                                    .foregroundStyle(active ? Color.primary : Color.secondary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                            .fill(active ? Color.primary.opacity(0.15) : Color.clear)
+                                    )
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(2.5)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+                }
+            }
 
             if store.capabilities.supportsSpatialAudio {
                 VStack(alignment: .leading, spacing: 6) {
@@ -423,6 +601,9 @@ public struct MenuBarPopoverView: View {
             }
 
             VStack(spacing: 10) {
+                if store.capabilities.supportsSonyDSEE {
+                    cleanToggleRow("DSEE 声音增强", isOn: Binding(get: { store.sonyDSEE }, set: { onToggleSonyDSEE($0) }))
+                }
                 if store.capabilities.supportsGameMode {
                     cleanToggleRow("游戏低延迟", isOn: Binding(get: { store.gameMode }, set: { onToggleGameMode($0) }))
                 }
@@ -431,6 +612,48 @@ public struct MenuBarPopoverView: View {
                 }
                 if store.capabilities.supportsMultiConnect {
                     cleanToggleRow("设备双连", isOn: Binding(get: { store.dualConnection }, set: { onToggleDualConnection($0) }))
+                }
+            }
+
+            if store.capabilities.supportsRemotePowerOff {
+                hairline
+                if confirmPowerOff {
+                    HStack(spacing: 8) {
+                        Button("取消") {
+                            confirmPowerOff = false
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6.5)
+                        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                        Button("确认关闭耳机") {
+                            confirmPowerOff = false
+                            onPowerOffHeadphone()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6.5)
+                        .background(Color.red.opacity(0.88), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                } else {
+                    Button(action: { confirmPowerOff = true }) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "power")
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Text("关闭耳机电源")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundStyle(Color.red.opacity(0.9))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
                 }
             }
 
@@ -469,7 +692,7 @@ public struct MenuBarPopoverView: View {
                 }
             }
         }
-        .opacity(store.linkPhase == .connected ? 1.0 : 0.65)
+        .opacity(store.isConnectedClassic ? 1.0 : 0.65)
     }
 
     // =========================================================================
@@ -492,31 +715,45 @@ public struct MenuBarPopoverView: View {
 
             // 分组一：外观（无任何灰条下拉框）
             VStack(alignment: .leading, spacing: 11) {
-                // 顶栏样式 3 段分段条
+                // 顶栏样式（头戴式：单电环 | 纯图标；TWS：环形三电 | 单值 | 纯图标）
                 VStack(alignment: .leading, spacing: 6) {
                     Text("顶栏样式")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.secondary)
-                    HStack(spacing: 2) {
-                        ForEach(MenuBarDisplayStyle.allCases) { style in
-                            let active = (store.menuBarStyle == style)
-                            Button(action: { store.menuBarStyle = style }) {
-                                Text(style.shortTitle)
-                                    .font(.system(size: 11, weight: active ? .semibold : .regular))
-                                    .foregroundStyle(active ? Color.primary : Color.secondary)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 5)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                                            .fill(active ? Color.primary.opacity(0.15) : Color.clear)
-                                    )
-                                    .contentShape(Rectangle())
+                    if store.formFactor == .overEar {
+                        HStack(spacing: 2) {
+                            let isIconOnly = (store.menuBarStyle == .iconOnly)
+                            overEarMenuBarStyleButton(title: "单电环", active: !isIconOnly) {
+                                store.menuBarStyle = .ringTrio
                             }
-                            .buttonStyle(.plain)
+                            overEarMenuBarStyleButton(title: "纯图标", active: isIconOnly) {
+                                store.menuBarStyle = .iconOnly
+                            }
                         }
+                        .padding(2.5)
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+                    } else {
+                        HStack(spacing: 2) {
+                            ForEach(MenuBarDisplayStyle.allCases) { style in
+                                let active = (store.menuBarStyle == style)
+                                Button(action: { store.menuBarStyle = style }) {
+                                    Text(style.shortTitle)
+                                        .font(.system(size: 11, weight: active ? .semibold : .regular))
+                                        .foregroundStyle(active ? Color.primary : Color.secondary)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 5)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                                .fill(active ? Color.primary.opacity(0.15) : Color.clear)
+                                        )
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(2.5)
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
                     }
-                    .padding(2.5)
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
                 }
 
                 // 弹窗样式 2 段分段条
@@ -546,40 +783,72 @@ public struct MenuBarPopoverView: View {
                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
                 }
 
-                // 弹窗主题：横向 5 格真实微缩图选卡 + 右上角自定义文件
+                // 弹窗主题：按设备形态自动切换（头戴式 4 套纯矢量主题 vs TWS 5 套充电盒主题）
                 if store.popupStyle == .card {
                     VStack(alignment: .leading, spacing: 7) {
-                        HStack {
+                        HStack(spacing: 10) {
                             Text("弹窗主题")
                                 .font(.system(size: 11.5, weight: .medium))
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Button("自定义图片 / GIF…", action: onPickCustomImage)
+                            Button("预览效果", action: onPreviewPopupKeepOpen)
+                                .buttonStyle(.plain)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(Color.accentColor)
+                            Text("·")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.tertiary)
+                            Button("自定义图…", action: onPickCustomImage)
                                 .buttonStyle(.plain)
                                 .font(.system(size: 10.5, weight: .medium))
                                 .foregroundStyle(Color.accentColor)
                         }
 
-                        HStack(spacing: 6) {
-                            ForEach(PopupTheme.builtInThemes) { theme in
-                                themeThumbnailCard(theme: theme)
-                            }
-                        }
-
-                        if store.popupTheme == .custom && !store.customThemeImagePath.isEmpty {
-                            HStack(spacing: 6) {
-                                Text("当前自定义：\(URL(fileURLWithPath: store.customThemeImagePath).lastPathComponent)")
-                                    .font(.system(size: 10.5))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Spacer()
-                                Button("恢复默认") {
-                                    store.popupTheme = .classicSilver
+                        if store.formFactor == .overEar {
+                            HStack(spacing: 8) {
+                                ForEach(OverEarPopupTheme.builtInThemes) { theme in
+                                    overEarThemeThumbnailCard(theme: theme)
                                 }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(Color.accentColor)
+                            }
+
+                            if store.overEarTheme == .custom && !store.overEarCustomThemeImagePath.isEmpty {
+                                HStack(spacing: 6) {
+                                    Text("当前自定义：\(URL(fileURLWithPath: store.overEarCustomThemeImagePath).lastPathComponent)")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer()
+                                    Button("恢复默认") {
+                                        store.overEarTheme = .glass
+                                    }
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(Color.accentColor)
+                                }
+                            }
+                        } else {
+                            HStack(spacing: 6) {
+                                ForEach(PopupTheme.builtInThemes) { theme in
+                                    themeThumbnailCard(theme: theme)
+                                }
+                            }
+
+                            if store.popupTheme == .custom && !store.customThemeImagePath.isEmpty {
+                                HStack(spacing: 6) {
+                                    Text("当前自定义：\(URL(fileURLWithPath: store.customThemeImagePath).lastPathComponent)")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer()
+                                    Button("恢复默认") {
+                                        store.popupTheme = .classicSilver
+                                    }
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(Color.accentColor)
+                                }
                             }
                         }
                     }
@@ -612,15 +881,35 @@ public struct MenuBarPopoverView: View {
 
             // 分组二：行为开关（纯文字行，零冗余小图标）
             VStack(spacing: 9) {
-                cleanToggleRow("开盒自动弹窗", isOn: $store.enablePopupOnLidOpen)
+                cleanToggleRow(
+                    store.formFactor == .overEar ? "连接自动弹窗" : "开盒自动弹窗",
+                    isOn: $store.enablePopupOnLidOpen
+                )
                 cleanToggleRow("全屏时不打扰", isOn: $store.disableInFullscreen)
                 cleanToggleRow("低电量自动提醒", isOn: $store.enableLowBatteryAlert)
-                cleanToggleRow("快捷键呼出  ⌘⇧E", isOn: $store.enableGlobalHotKey)
+                cleanToggleRow("快捷键  ⌘⇧E 弹窗 · ⌘⇧N 降噪", isOn: $store.enableGlobalHotKey)
                 cleanToggleRow(
                     "开机自动启动",
                     isOn: Binding(get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) })
                 )
                 cleanToggleRow("自动下载并安装更新", isOn: $updateManager.autoDownloadAndInstall)
+            }
+
+            // 轻提示胶囊（如开机自启路径提示）
+            if let notice = store.transientNotice {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text(notice)
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(2)
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Color.orange.opacity(0.90), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
             hairline
@@ -686,6 +975,89 @@ public struct MenuBarPopoverView: View {
                             .font(.system(size: 13))
                             .foregroundStyle(.primary.opacity(0.8))
                     }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.14), lineWidth: selected ? 2 : 0.6)
+                )
+
+                Text(theme.shortTitle)
+                    .font(.system(size: 9.5, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? .primary : .secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func overEarMenuBarStyleButton(title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: active ? .semibold : .regular))
+                .foregroundStyle(active ? Color.primary : Color.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                        .fill(active ? Color.primary.opacity(0.15) : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func overEarThemeThumbnailCard(theme: OverEarPopupTheme) -> some View {
+        let selected = (store.overEarTheme == theme)
+        let bgGradient: LinearGradient = {
+            switch theme {
+            case .glass:
+                return LinearGradient(
+                    colors: [Color.primary.opacity(0.20), Color.primary.opacity(0.08)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            case .studioWhite:
+                return LinearGradient(
+                    colors: [Color(red: 0.96, green: 0.97, blue: 0.99), Color(red: 0.87, green: 0.90, blue: 0.95)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            case .obsidian:
+                return LinearGradient(
+                    colors: [Color(red: 0.16, green: 0.17, blue: 0.21), Color(red: 0.06, green: 0.07, blue: 0.09)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            case .auroraBlue:
+                return LinearGradient(
+                    colors: [Color(red: 0.12, green: 0.24, blue: 0.52), Color(red: 0.16, green: 0.11, blue: 0.30)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            case .custom:
+                return LinearGradient(colors: [.secondary.opacity(0.2)], startPoint: .top, endPoint: .bottom)
+            }
+        }()
+        let iconColor: Color = {
+            switch theme {
+            case .studioWhite: Color(white: 0.20)
+            case .obsidian: Color(white: 0.82)
+            case .auroraBlue: Color.white
+            case .glass, .custom: Color.primary.opacity(0.85)
+            }
+        }()
+
+        return Button(action: { store.overEarTheme = theme }) {
+            VStack(spacing: 4) {
+                ZStack {
+                    bgGradient
+                        .frame(height: 40)
+                    Image(systemName: "headphones")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(iconColor)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(
@@ -785,6 +1157,12 @@ public struct MenuBarPopoverView: View {
     // MARK: - Helpers
     private var advancedSummary: String {
         var tags: [String] = []
+        if store.capabilities.supportsSonyEQ && store.sonyEQPreset != .off {
+            tags.append("EQ \(store.sonyEQPreset.title)")
+        }
+        if store.capabilities.supportsSonyDSEE && store.sonyDSEE {
+            tags.append("DSEE")
+        }
         if store.capabilities.supportsSpatialAudio && store.spatialAudio != .off {
             tags.append(store.spatialAudio.title)
         }
@@ -793,7 +1171,11 @@ public struct MenuBarPopoverView: View {
         }
         if store.capabilities.supportsMultiConnect {
             let activeCount = store.connectedHosts.filter(\.isConnected).count
-            if activeCount > 0 { tags.append("\(activeCount) 台已连") }
+            if activeCount > 0 {
+                tags.append("\(activeCount) 台已连")
+            } else if store.protocolKind == .sonyMDRv2 && store.dualConnection {
+                tags.append("双连开")
+            }
         }
         return tags.joined(separator: " · ")
     }

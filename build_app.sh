@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="BudsPop"
 BUNDLE_ID="com.budspop.app"
-VERSION="${1:-1.0.2}"
+VERSION="${1:-1.0.3}"
 BUILD_DIR="$ROOT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 
@@ -101,15 +101,15 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>3</string>
+    <string>4</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>用于监听 OPPO / OnePlus / realme 耳机连接状态并显示三电悬浮弹窗与降噪控制。</string>
+    <string>用于监听 OPPO / OnePlus / realme 与 Sony 耳机连接状态，显示原生电量弹窗与降噪控制。</string>
     <key>NSBluetoothPeripheralUsageDescription</key>
-    <string>用于读取耳机电量与控制降噪、空间音频等功能。</string>
+    <string>用于读取耳机电量与控制降噪、EQ、空间音频等功能。</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

@@ -9,7 +9,7 @@
 <h1>BudsPop</h1>
 
 <p>
-  <strong>AirPods-style popups & a live Ring-Trio battery bar on macOS for OPPO, OnePlus, and realme earbuds.</strong>
+  <strong>AirPods-style native popups, live battery menu bar & hardware controls on macOS for OPPO, OnePlus, realme, and Sony (MDR v2) headphones.</strong>
 </p>
 
 <p>
@@ -46,39 +46,46 @@ Built natively with SwiftUI and AppKit to match macOS Control Center — three f
 
 ## Popups, Notch Capsule & Custom Themes
 
-Open your charging case for an instant AirPods-style floating card or a top notch capsule. Pick from 5 built-in themes or drop in your own PNG, JPG, HEIC, WebP, or silent GIF animation.
+Open your TWS charging case or connect your over-ear headphones for an instant AirPods-style floating card or a top notch capsule. TWS earbuds include 5 original themes, while over-ear headphones feature 4 dedicated pure-vector themes (**Glass / Studio White / Obsidian / Aurora Blue**) — both supporting custom local PNG, JPG, HEIC, WebP, or silent GIF animations with live in-settings preview.
 
 <p align="center">
   <img src="docs/images/themes-showcase.png" width="100%" alt="BudsPop 5 built-in themes and top notch capsule" />
 </p>
 
+<p align="center">
+  <img src="docs/images/sony-over-ear-showcase.png" width="100%" alt="BudsPop Sony WH-CH720N pure-vector over-ear popup and single-ring menu bar preview" />
+</p>
+
 ## Features
 
-- **Authoritative RFCOMM Telemetry (Zero Battery Flicker)** — Communicates directly over the standard Oplus Classic Bluetooth RFCOMM control channel (`0000079A-...` / `00001107-...`) for handshake (`0x0100`), model detection (`0x0103`), exact L/Case/R battery (`0x0106`), wear & lid state (`0x0109`), and live push events (`0x0204`). Zero background BLE scanning drain.
-- **Ring-Trio Menu Bar Indicator** — Displays `Left ⭕ Right` directly in the macOS menu bar: left/right percentages flank a color-coded charging-case battery ring (green / orange / red, plus soft gray for cached case readings after removing both buds). Auto-adapts to Dark and Light menu bars, with optional Compact and Icon-Only styles.
-- **Capability-Driven Earbud Controls** — Reads your earbud's live `0x0100` capability bitmap to show only supported controls: ANC / Adaptive / Transparency / Off, 4 ANC depths (Smart / Deep / Moderate / Light), Spatial Audio (Off / Fixed / Head Tracking), Game Low-Latency, In-Ear Wear Detection, and Dual-Device Connection management.
-- **Unobtrusive Desktop Workflow** — Fullscreen Do Not Disturb, deduplicated low-battery alerts (20% / 10%), zero-permission global shortcut (`⌘⇧E` via Carbon `RegisterEventHotKey`, no Accessibility permission required), and native Launch at Login (`SMAppService`).
+- **Dual-Engine Authoritative RFCOMM (Zero Battery Flicker)** — Speaks directly over Oplus RFCOMM (`0000079A-...` / `00001107-...`) and Sony MDR v2 RFCOMM (`956C7B26-...`, strictly avoiding legacy v1) for exact battery telemetry, model/firmware detection, and live hardware push events. Zero background BLE scanning drain.
+- **Adaptive Menu Bar Battery Indicator** — Shows `Left ⭕ Right` Ring-Trio for TWS earbuds and automatically switches to a compact Single-Ring `⭕🎧 100` indicator for over-ear headphones. Auto-adapts to Dark and Light menu bars with an Icon-Only option.
+- **Capability-Driven Hardware Controls** —
+  - **Oplus (OPPO / OnePlus / realme)**: ANC / Adaptive / Transparency / Off, 4 ANC depths, Spatial Audio, Game Low-Latency, In-Ear Wear Detection, and Dual-Device Connection management.
+  - **Sony (MDR v2)**: ANC / Ambient Sound (1–20 level slider + Focus on Voice) / Off, 9 EQ presets, DSEE upscaling, Bluetooth Connection Quality (Sound Quality / Stable Connection), Dual-Device Multipoint switch, and Remote Power Off with confirmation.
+- **Unobtrusive Desktop Workflow** — Fullscreen Do Not Disturb, deduplicated low-battery alerts (20% / 10%), zero-permission Carbon global shortcuts (**`⌘⇧E`** to show/hide popup, **`⌘⇧N`** to toggle ANC ↔ Ambient/Transparency), native Launch at Login (`SMAppService`), and built-in update checker.
 
 ## Supported Models
 
-Hardware-verified end-to-end on **OPPO Enco Free4 (Dynaudio Edition)**. Any OPPO / OnePlus / realme earbud supporting the standard Oplus RFCOMM protocol works automatically via live capability discovery, with 32 models pre-configured:
+Hardware-verified end-to-end on **OPPO Enco Free4 (Dynaudio Edition)** and **Sony WH-CH720N (FW 1.1.4)**. Any OPPO / OnePlus / realme earbud supporting Oplus RFCOMM and modern **Sony MDR v2** headphones (excluding legacy v1 models like XM3) work automatically:
 
 <details>
-<summary>View 32 pre-configured OPPO / OnePlus / realme models</summary>
+<summary>View pre-configured OPPO / OnePlus / realme / Sony models</summary>
 
 <br />
 
 | Brand | Models |
 | :--- | :--- |
-| **OPPO** | Enco Free4 (Dynaudio Edition), Enco Free3, Enco Free2, Enco X4, Enco X2, Enco X, Enco Air5 Pro, Enco Air5, Enco Air3 Pro, Enco Air2 Pro, Enco Buds3 Pro, Enco Buds2, Enco Buds |
+| **OPPO** | Enco Free4 (Dynaudio Edition, verified), Enco Free3, Enco Free2, Enco X4, Enco X2, Enco X, Enco Air5 Pro, Enco Air5, Enco Air3 Pro, Enco Air2 Pro, Enco Buds3 Pro, Enco Buds2, Enco Buds |
 | **OnePlus** | Buds Pro 4, Buds Pro 3, Buds Pro 2, Buds 4, Buds 3, Nord Buds 4 Pro, Nord Buds 3 Pro, Nord Buds 3, Nord Buds 3r, Buds Clip |
 | **realme** | Buds Air8 Pro, Buds Air8, Buds Air7 Pro, Buds Air7, Buds Air6 Pro, Buds Air6, Buds T310, Buds T300, Buds T200 Lite |
+| **Sony (MDR v2)** | **WH-CH720N (verified)**, plus standard MDR v2 models such as WH-1000XM5, WH-1000XM6, WF-1000XM5, ULT WEAR, LinkBuds (legacy v1 models excluded) |
 
 </details>
 
 ## Installation
 
-**Requirements:** macOS 14 Sonoma or later, and an OPPO / OnePlus / realme earbud paired in **System Settings → Bluetooth**.
+**Requirements:** macOS 14 Sonoma or later, and an OPPO / OnePlus / realme or Sony (MDR v2) headphone paired in **System Settings → Bluetooth**.
 
 1. Download the latest `BudsPop-*-macOS.dmg` from [Releases](https://github.com/reedtang666/BudsPop/releases/latest).
 2. Open the disk image and drag **BudsPop** into **Applications**.
@@ -103,14 +110,14 @@ chmod +x build_app.sh build_dmg.sh
 ./build_app.sh
 
 # Package distributable .dmg with SHA256 checksums
-./build_dmg.sh 1.0.2
+./build_dmg.sh 1.0.3
 ```
 
 ## Credits & License
 
-BudsPop is an independent open-source project and is not affiliated with OPPO, OnePlus, realme, or Apple.
+BudsPop is an independent open-source project and is not affiliated with OPPO, OnePlus, realme, Sony, or Apple.
 
-- Protocol documentation & community research: [QuickBuds](https://github.com/spizganed/QuickBuds), [OPPO-Pods-for-macOS](https://github.com/ssigpoy/OPPO-Pods-for-macOS), [OPPO-Pods-Connect](https://github.com/SleepyEr1c/OPPO-Pods-Connect), and [buds-control](https://github.com/junedkhatri31/buds-control).
+- Protocol documentation & community research: [QuickBuds](https://github.com/spizganed/QuickBuds), [OPPO-Pods-for-macOS](https://github.com/ssigpoy/OPPO-Pods-for-macOS), [OPPO-Pods-Connect](https://github.com/SleepyEr1c/OPPO-Pods-Connect), [buds-control](https://github.com/junedkhatri31/buds-control), and [SonyHeadphonesClient](https://github.com/mos9527/SonyHeadphonesClient).
 - Menu bar Ring-Trio & restrained UI inspiration: [Status Trio](https://github.com/lingyired/status-trio).
 
 Released under the [MIT License](LICENSE).

@@ -7,20 +7,27 @@ import Foundation
 public enum MenuBarIconRenderer {
     public static func render(
         style: MenuBarDisplayStyle,
+        formFactor: DeviceFormFactor = .tws,
         connected: Bool,
         left: BatteryReading?,
         caseBattery: BatteryReading?,
         caseStale: Bool,
         right: BatteryReading?,
+        singleBattery: BatteryReading? = nil,
         isDarkBar: Bool
     ) -> NSImage {
-        // 未连接或用户选「纯图标」时：返回极简矢量模板耳机盒图标（自动跟随系统菜单栏颜色）
+        let fallbackSymbol = (formFactor == .overEar) ? "headphones" : "airpodspro.chargingcase.wireless"
+        // 未连接或用户选「纯图标」时：返回极简矢量模板图标（自动跟随系统菜单栏颜色）
         if !connected || style == .iconOnly {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 16.5, weight: .medium)
-            let img = NSImage(systemSymbolName: "airpodspro.chargingcase.wireless", accessibilityDescription: "BudsPop")?
+            let cfg = NSImage.SymbolConfiguration(pointSize: formFactor == .overEar ? 15.0 : 16.5, weight: .medium)
+            let img = NSImage(systemSymbolName: fallbackSymbol, accessibilityDescription: "BudsPop")?
                 .withSymbolConfiguration(cfg) ?? NSImage()
             img.isTemplate = true
             return img
+        }
+
+        if formFactor == .overEar {
+            return renderOverEarSingleRing(level: singleBattery?.level, isDarkBar: isDarkBar)
         }
 
         switch style {
@@ -37,11 +44,67 @@ public enum MenuBarIconRenderer {
             return renderCompact(minLevel: minLevel, isDarkBar: isDarkBar)
         case .iconOnly:
             let cfg = NSImage.SymbolConfiguration(pointSize: 16.5, weight: .medium)
-            let img = NSImage(systemSymbolName: "airpodspro.chargingcase.wireless", accessibilityDescription: "BudsPop")?
+            let img = NSImage(systemSymbolName: fallbackSymbol, accessibilityDescription: "BudsPop")?
                 .withSymbolConfiguration(cfg) ?? NSImage()
             img.isTemplate = true
             return img
         }
+    }
+
+    // MARK: - 头戴式单电环（彩色电量环包裹迷你头戴图标 + 右侧单数字）
+    private static func renderOverEarSingleRing(level: Int?, isDarkBar: Bool) -> NSImage {
+        let barH: CGFloat = 22
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .semibold)
+        let text = level.map { "\($0)" } ?? "--"
+        let attr = NSAttributedString(string: text, attributes: [
+            .font: font,
+            .foregroundColor: textNSColor(level, isDarkBar: isDarkBar)
+        ])
+        let textSize = attr.size()
+        let ringDiameter: CGFloat = 18.5
+        let gap: CGFloat = 4.0
+        let pad: CGFloat = 2.0
+        let totalWidth = ceil(pad * 2 + ringDiameter + gap + textSize.width)
+
+        let image = NSImage(size: NSSize(width: totalWidth, height: barH), flipped: false) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let fgColor = isDarkBar ? NSColor.white : NSColor.black
+            let center = CGPoint(x: pad + ringDiameter / 2, y: barH / 2)
+            let radius = ringDiameter / 2 - 1.1
+
+            ctx.saveGState()
+            ctx.setLineWidth(2.0)
+            let trackColor: CGColor = isDarkBar
+                ? NSColor.white.withAlphaComponent(0.22).cgColor
+                : NSColor.black.withAlphaComponent(0.16).cgColor
+            ctx.setStrokeColor(trackColor)
+            ctx.addArc(center: center, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: false)
+            ctx.strokePath()
+
+            if let lv = level, lv > 0 {
+                let fraction = CGFloat(min(max(lv, 0), 100)) / 100.0
+                let startAngle = CGFloat.pi / 2
+                let endAngle = startAngle - fraction * CGFloat.pi * 2
+                ctx.setLineCap(.round)
+                ctx.setStrokeColor(ringNSColor(lv, isStale: false, isDarkBar: isDarkBar).cgColor)
+                ctx.addArc(center: center, radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: true)
+                ctx.strokePath()
+            }
+            ctx.restoreGState()
+
+            let symCfg = NSImage.SymbolConfiguration(pointSize: 8.5, weight: .bold)
+                .applying(.init(paletteColors: [fgColor.withAlphaComponent(0.95)]))
+            if let sym = NSImage(systemSymbolName: "headphones", accessibilityDescription: nil)?
+                .withSymbolConfiguration(symCfg) {
+                let s = sym.size
+                sym.draw(in: NSRect(x: center.x - s.width / 2, y: center.y - s.height / 2, width: s.width, height: s.height))
+            }
+
+            attr.draw(at: NSPoint(x: pad + ringDiameter + gap, y: (barH - textSize.height) / 2 + 0.5))
+            return true
+        }
+        image.isTemplate = false
+        return image
     }
 
     // MARK: - 样式 1：环形三电（左耳数字 · 充电盒外环+迷你盒 · 右耳数字）

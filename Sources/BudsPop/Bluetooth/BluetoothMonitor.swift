@@ -6,12 +6,14 @@ import AppKit
 public struct LowBatteryAlertTracker: Sendable {
     private var alertedLeft: Set<Int> = []
     private var alertedRight: Set<Int> = []
+    private var alertedSingle: Set<Int> = []
 
     public init() {}
 
     public mutating func reset() {
         alertedLeft.removeAll()
         alertedRight.removeAll()
+        alertedSingle.removeAll()
     }
 
     /// 评估当前左右耳电量，若首次跌破 20% 或 10%（且未在充电）则返回提醒文案
@@ -22,6 +24,11 @@ public struct LowBatteryAlertTracker: Sendable {
             return "\(l)；\(r)"
         }
         return leftMsg ?? rightMsg
+    }
+
+    /// 评估头戴式单电池电量
+    public mutating func evaluateSingle(_ reading: BatteryReading?) -> String? {
+        check(reading: reading, label: "耳机", alerted: &alertedSingle)
     }
 
     private func check(reading: BatteryReading?, label: String, alerted: inout Set<Int>) -> String? {
@@ -59,6 +66,7 @@ public final class BluetoothMonitor: NSObject {
     private var classicConnectNotif: IOBluetoothUserNotification?
     private var pairedDevice: IOBluetoothDevice?
     private var client: RFCOMMClient?
+    private var sonyClient: SonyRFCOMMClient?
     private var connectTask: Task<Void, Never>?
     private var pollTask: Task<Void, Never>?
 
@@ -80,6 +88,8 @@ public final class BluetoothMonitor: NSObject {
         pollTask?.cancel()
         client?.close()
         client = nil
+        sonyClient?.close()
+        sonyClient = nil
         classicConnectNotif?.unregister()
         classicConnectNotif = nil
     }
@@ -109,7 +119,11 @@ public final class BluetoothMonitor: NSObject {
         refreshAvailableDevicesList()
         Task { [weak self] in
             guard let self else { return }
-            if let client = self.client, client.isOpen {
+            if let sony = self.sonyClient, sony.isOpen {
+                await self.refreshSonyBattery(using: sony)
+                await self.refreshSonyNCASM(using: sony)
+                await self.refreshSonyAudioAndMultipoint(using: sony)
+            } else if let client = self.client, client.isOpen {
                 await self.refreshBattery(using: client)
                 if self.store.capabilities.supportsANC { await self.refreshANC(using: client) }
                 await self.refreshFeatures(using: client)
@@ -124,6 +138,11 @@ public final class BluetoothMonitor: NSObject {
     // MARK: - 耳机控制写入
 
     public func setNoiseControl(mode: NoiseControlMode, depth: NoiseDepth? = nil) {
+        if store.protocolKind == .sonyMDRv2 {
+            setSonyNoiseControl(mode: mode, ambientLevel: store.ambientLevel, focusOnVoice: store.focusOnVoice)
+            return
+        }
+
         guard let client = self.client, client.isOpen else {
             store.showNotice("请先连接耳机后再切换噪声控制")
             return
@@ -160,6 +179,118 @@ public final class BluetoothMonitor: NSObject {
         }
     }
 
+    public func setAmbientLevel(_ level: Int) {
+        let clamped = min(max(level, 1), 20)
+        store.ambientLevel = clamped
+        guard store.protocolKind == .sonyMDRv2 else { return }
+        setSonyNoiseControl(mode: .transparency, ambientLevel: clamped, focusOnVoice: store.focusOnVoice)
+    }
+
+    public func setFocusOnVoice(_ enabled: Bool) {
+        store.focusOnVoice = enabled
+        guard store.protocolKind == .sonyMDRv2 else { return }
+        setSonyNoiseControl(mode: store.noiseMode, ambientLevel: store.ambientLevel, focusOnVoice: enabled)
+    }
+
+    public func setSonyEQPreset(_ preset: SonyEQPreset) {
+        guard store.protocolKind == .sonyMDRv2, let sony = self.sonyClient, sony.isOpen else {
+            store.showNotice("请先连接耳机后再切换均衡器")
+            return
+        }
+        let previous = store.sonyEQPreset
+        store.sonyEQPreset = preset
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await sony.send(payload: SonyProtocolParser.encodeEQPreset(preset))
+            } catch {
+                self.store.sonyEQPreset = previous
+                self.store.appendLog(summary: "Sony 切换 EQ 失败：\(error.localizedDescription)")
+                await self.refreshSonyAudioAndMultipoint(using: sony)
+            }
+        }
+    }
+
+    public func setSonyDSEE(_ enabled: Bool) {
+        guard store.protocolKind == .sonyMDRv2, let sony = self.sonyClient, sony.isOpen else { return }
+        let previous = store.sonyDSEE
+        store.sonyDSEE = enabled
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await sony.send(payload: SonyProtocolParser.encodeDSEE(enabled))
+            } catch {
+                self.store.sonyDSEE = previous
+                self.store.appendLog(summary: "Sony 设置 DSEE 失败：\(error.localizedDescription)")
+                await self.refreshSonyAudioAndMultipoint(using: sony)
+            }
+        }
+    }
+
+    public func setSonyConnectionQuality(_ quality: SonyConnectionQuality) {
+        guard store.protocolKind == .sonyMDRv2, let sony = self.sonyClient, sony.isOpen else { return }
+        let previous = store.sonyConnectionQuality
+        store.sonyConnectionQuality = quality
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await sony.send(payload: SonyProtocolParser.encodeConnectionQuality(quality))
+            } catch {
+                self.store.sonyConnectionQuality = previous
+                self.store.appendLog(summary: "Sony 切换连接质量失败：\(error.localizedDescription)")
+                await self.refreshSonyAudioAndMultipoint(using: sony)
+            }
+        }
+    }
+
+    public func powerOffSonyHeadphone() {
+        guard store.protocolKind == .sonyMDRv2, let sony = self.sonyClient, sony.isOpen else {
+            store.showNotice("耳机未连接，无法远程关机")
+            return
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await sony.send(payload: SonyProtocolParser.encodePowerOff())
+                self.store.appendLog(summary: "已发送 Sony 远程关机指令")
+                self.teardownControlLink(hidePopup: true)
+            } catch {
+                self.store.showNotice("远程关机失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func setSonyNoiseControl(mode: NoiseControlMode, ambientLevel: Int, focusOnVoice: Bool) {
+        guard let sony = self.sonyClient, sony.isOpen else {
+            store.showNotice("请先连接耳机后再切换噪声控制")
+            return
+        }
+        let previousMode = store.noiseMode
+        let previousLevel = store.ambientLevel
+        let previousVoice = store.focusOnVoice
+        store.noiseMode = mode
+        store.ambientLevel = min(max(ambientLevel, 1), 20)
+        store.focusOnVoice = focusOnVoice
+
+        Task { [weak self] in
+            guard let self else { return }
+            let payload = SonyProtocolParser.encodeNCASM(
+                mode: mode,
+                ambientLevel: self.store.ambientLevel,
+                focusOnVoice: self.store.focusOnVoice
+            )
+            do {
+                _ = try await sony.send(payload: payload)
+            } catch {
+                self.store.noiseMode = previousMode
+                self.store.ambientLevel = previousLevel
+                self.store.focusOnVoice = previousVoice
+                self.store.appendLog(summary: "Sony 切换降噪失败：\(error.localizedDescription)")
+                await self.refreshSonyNCASM(using: sony)
+            }
+        }
+    }
+
     public func setSpatialAudio(_ mode: SpatialAudioMode) {
         store.spatialAudio = mode
         Task { [weak self] in
@@ -184,6 +315,26 @@ public final class BluetoothMonitor: NSObject {
     }
 
     public func setDualConnection(_ enabled: Bool) {
+        if store.protocolKind == .sonyMDRv2 {
+            guard let sony = self.sonyClient, sony.isOpen else { return }
+            let previous = store.dualConnection
+            store.dualConnection = enabled
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    _ = try await sony.send(
+                        payload: SonyProtocolParser.encodeMultipointSwitch(enabled),
+                        dataType: SonyDataType.dataMDRNo2
+                    )
+                } catch {
+                    self.store.dualConnection = previous
+                    self.store.appendLog(summary: "Sony 设置双设备连接失败：\(error.localizedDescription)")
+                    await self.refreshSonyAudioAndMultipoint(using: sony)
+                }
+            }
+            return
+        }
+
         store.dualConnection = enabled
         setFeatureSwitch(id: OppoFeatureID.dualConnection, enabled: enabled, label: "双设备连接")
         if enabled {
@@ -226,12 +377,13 @@ public final class BluetoothMonitor: NSObject {
             store.availableDevices = []
             return []
         }
-        let candidates = devices.filter { isLikelyOppoEarbuds($0) }
+        let candidates = devices.filter { detectProtocolKind(of: $0) != nil }
         store.availableDevices = candidates.map { dev in
             PairedEarbudInfo(
                 address: normalizeAddress(dev.addressString),
                 name: dev.name ?? normalizeAddress(dev.addressString),
-                isConnected: dev.isConnected()
+                isConnected: dev.isConnected(),
+                protocolKind: detectProtocolKind(of: dev) ?? .oppo
             )
         }
         return candidates
@@ -242,9 +394,10 @@ public final class BluetoothMonitor: NSObject {
         guard !candidates.isEmpty else { return }
 
         let pref = normalizeAddress(store.preferredDeviceAddress)
-        let target = candidates.first(where: { !pref.isEmpty && normalizeAddress($0.addressString) == pref })
+        let target = candidates.first(where: { $0.isConnected() && !pref.isEmpty && normalizeAddress($0.addressString) == pref })
             ?? candidates.first(where: { $0.isConnected() })
-            ?? candidates.first(where: { lookupOppoControlChannel(of: $0) != nil })
+            ?? candidates.first(where: { !pref.isEmpty && normalizeAddress($0.addressString) == pref })
+            ?? candidates.first(where: { lookupOppoControlChannel(of: $0) != nil || lookupSonyMDRv2Channel(of: $0) != nil })
             ?? candidates.first
 
         guard let dev = target else { return }
@@ -261,21 +414,56 @@ public final class BluetoothMonitor: NSObject {
     }
 
     private func adoptDevice(_ dev: IOBluetoothDevice) {
+        let nextAddr = normalizeAddress(dev.addressString)
+        let switchingDevice = !store.deviceAddress.isEmpty && store.deviceAddress != nextAddr
         pairedDevice = dev
         if let name = dev.name, !name.isEmpty {
             store.deviceName = name
         }
-        store.deviceAddress = normalizeAddress(dev.addressString)
+        store.deviceAddress = nextAddr
+
+        let kind = detectProtocolKind(of: dev) ?? .oppo
+        if switchingDevice || store.protocolKind != kind {
+            store.resetBatteryAndRuntimeState()
+        }
+        store.protocolKind = kind
+        if kind == .sonyMDRv2 {
+            store.formFactor = guessSonyFormFactor(name: dev.name)
+            store.capabilities = .sonyOverEar
+        } else {
+            store.formFactor = .tws
+        }
     }
 
-    private func isLikelyOppoEarbuds(_ device: IOBluetoothDevice) -> Bool {
-        if lookupOppoControlChannel(of: device) != nil { return true }
-        let lower = (device.name ?? "").lowercased()
+    private func detectProtocolKind(of device: IOBluetoothDevice) -> HeadphoneProtocolKind? {
+        if lookupSonyMDRv2Channel(of: device) != nil { return .sonyMDRv2 }
+        if lookupOppoControlChannel(of: device) != nil { return .oppo }
+        if isLikelySonyMDRv2ByName(device.name) { return .sonyMDRv2 }
+        if isLikelyOppoEarbudsByName(device.name) { return .oppo }
+        return nil
+    }
+
+    private func isLikelyOppoEarbudsByName(_ name: String?) -> Bool {
+        let lower = (name ?? "").lowercased()
         return lower.contains("oppo") || lower.contains("enco") || lower.contains("oneplus") || lower.contains("realme")
     }
 
+    private func isLikelySonyMDRv2ByName(_ name: String?) -> Bool {
+        let lower = (name ?? "").lowercased()
+        let hints = ["wh-ch720", "wh-1000xm5", "wh-1000xm6", "wf-1000xm5", "ult wear", "linkbuds", "wh-ch520", "wf-c700", "wf-c710", "wf-c510"]
+        return hints.contains { lower.contains($0) }
+    }
+
+    private func guessSonyFormFactor(name: String?) -> DeviceFormFactor {
+        let lower = (name ?? "").lowercased()
+        if lower.contains("wf-") || lower.contains("linkbuds") {
+            return .tws
+        }
+        return .overEar
+    }
+
     @objc private func handleClassicConnect(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
-        guard isLikelyOppoEarbuds(device) else { return }
+        guard detectProtocolKind(of: device) != nil else { return }
         refreshAvailableDevicesList()
         adoptDevice(device)
         store.isConnectedClassic = true
@@ -289,16 +477,24 @@ public final class BluetoothMonitor: NSObject {
 
     @objc private func handleClassicDisconnect(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
         refreshAvailableDevicesList()
-        guard normalizeAddress(device.addressString) == store.deviceAddress || isLikelyOppoEarbuds(device) else { return }
+        guard normalizeAddress(device.addressString) == store.deviceAddress || detectProtocolKind(of: device) != nil else { return }
         store.isConnectedClassic = false
         store.connectedHosts = []
         store.appendLog(summary: "经典蓝牙已断开")
         teardownControlLink(hidePopup: true)
     }
 
-    // MARK: - RFCOMM 控制通道生命周期（含阶梯重试）
+    // MARK: - RFCOMM 控制通道生命周期（按协议自动分流）
 
     private func startControlLink(for device: IOBluetoothDevice, announceOnSuccess: Bool) {
+        if store.protocolKind == .sonyMDRv2 {
+            startSonyControlLink(for: device, announceOnSuccess: announceOnSuccess)
+        } else {
+            startOppoControlLink(for: device, announceOnSuccess: announceOnSuccess)
+        }
+    }
+
+    private func startOppoControlLink(for device: IOBluetoothDevice, announceOnSuccess: Bool) {
         connectTask?.cancel()
         connectTask = Task { [weak self] in
             guard let self else { return }
@@ -354,6 +550,195 @@ public final class BluetoothMonitor: NSObject {
         }
     }
 
+    private func startSonyControlLink(for device: IOBluetoothDevice, announceOnSuccess: Bool) {
+        connectTask?.cancel()
+        connectTask = Task { [weak self] in
+            guard let self else { return }
+            self.store.linkPhase = .connecting
+
+            let retryDelays: [Duration] = [
+                .milliseconds(600),
+                .milliseconds(1200),
+                .milliseconds(2000)
+            ]
+
+            for (attempt, delay) in retryDelays.enumerated() {
+                if attempt > 0 || announceOnSuccess {
+                    try? await Task.sleep(for: delay)
+                }
+                guard !Task.isCancelled, device.isConnected() else {
+                    self.store.linkPhase = .disconnected
+                    return
+                }
+
+                let newClient = SonyRFCOMMClient(device: device)
+                newClient.onLog = { [weak self] summary, hex in
+                    self?.store.appendLog(summary: summary, rawHex: hex)
+                }
+                newClient.onUnsolicitedPayload = { [weak self] payload in
+                    self?.handleSonyUnsolicited(payload)
+                }
+                newClient.onClose = { [weak self] in
+                    self?.handleRFCOMMClosed()
+                }
+
+                do {
+                    try await newClient.open()
+                    self.sonyClient = newClient
+                    self.store.linkPhase = .connected
+                    let gotBattery = await self.performSonyInitialHandshake(using: newClient)
+
+                    if announceOnSuccess && !self.announcedCurrentLink && self.store.enablePopupOnLidOpen && gotBattery {
+                        self.announcedCurrentLink = true
+                        self.store.isLidOpen = true
+                        self.onLidOpened?()
+                    }
+                    self.startBatteryPolling()
+                    return
+                } catch {
+                    newClient.close()
+                    self.store.appendLog(summary: "Sony RFCOMM 第 \(attempt + 1) 次建链失败：\(error.localizedDescription)")
+                    if attempt == retryDelays.count - 1 {
+                        self.store.linkPhase = .failed(error.localizedDescription)
+                    }
+                }
+            }
+        }
+    }
+
+    private func performSonyInitialHandshake(using client: SonyRFCOMMClient) async -> Bool {
+        _ = try? await client.send(
+            payload: [SonyMDRCommand.connectGetProtocolInfo, 0x00],
+            expectResponseCmd: SonyMDRCommand.connectRetProtocolInfo
+        )
+
+        if let nameRaw = try? await client.send(
+            payload: [SonyMDRCommand.connectGetDeviceInfo, 0x01],
+            expectResponseCmd: SonyMDRCommand.connectRetDeviceInfo
+        ), let info = SonyProtocolParser.parseDeviceInfo(nameRaw), !info.value.isEmpty {
+            store.deviceName = info.value
+            store.appendLog(summary: "Sony 型号识别：\(info.value)")
+        }
+
+        if let fwRaw = try? await client.send(
+            payload: [SonyMDRCommand.connectGetDeviceInfo, 0x02],
+            expectResponseCmd: SonyMDRCommand.connectRetDeviceInfo
+        ), let info = SonyProtocolParser.parseDeviceInfo(fwRaw), !info.value.isEmpty {
+            store.firmwareVersion = info.value
+            store.appendLog(summary: "Sony 固件版本：\(info.value)")
+        }
+
+        let gotBattery = await refreshSonyBattery(using: client)
+        await refreshSonyNCASM(using: client)
+        await refreshSonyAudioAndMultipoint(using: client)
+        return gotBattery
+    }
+
+    private func refreshSonyAudioAndMultipoint(using client: SonyRFCOMMClient) async {
+        if let eqRaw = try? await client.send(
+            payload: [SonyMDRCommand.eqGetParam, 0x00],
+            expectResponseCmd: SonyMDRCommand.eqRetParam
+        ), let preset = SonyProtocolParser.parseEQPreset(eqRaw) {
+            store.sonyEQPreset = preset
+        }
+
+        if let qualRaw = try? await client.send(
+            payload: [SonyMDRCommand.audioGetParam, 0x00],
+            expectResponseCmd: SonyMDRCommand.audioRetParam
+        ), let parsed = SonyProtocolParser.parseAudioParam(qualRaw),
+           let q = SonyConnectionQuality(rawValue: parsed.value) {
+            store.sonyConnectionQuality = q
+        }
+
+        if let dseeRaw = try? await client.send(
+            payload: [SonyMDRCommand.audioGetParam, 0x01],
+            expectResponseCmd: SonyMDRCommand.audioRetParam
+        ), let parsed = SonyProtocolParser.parseAudioParam(dseeRaw) {
+            store.sonyDSEE = (parsed.value != 0)
+        }
+
+        if let mpRaw = try? await client.send(
+            payload: [SonyMDRCommand.t2MultipointGetParam, 0x01],
+            dataType: SonyDataType.dataMDRNo2,
+            expectResponseCmd: SonyMDRCommand.t2MultipointRetParam
+        ), let enabled = SonyProtocolParser.parseMultipointSwitch(mpRaw) {
+            store.dualConnection = enabled
+        }
+    }
+
+    @discardableResult
+    private func refreshSonyBattery(using client: SonyRFCOMMClient) async -> Bool {
+        guard let raw = try? await client.send(
+            payload: [SonyMDRCommand.batteryGetParam, 0x00],
+            expectResponseCmd: SonyMDRCommand.batteryRetParam
+        ), let update = SonyProtocolParser.parseBattery(raw) else {
+            return false
+        }
+        applySonyBatteryUpdate(update)
+        return true
+    }
+
+    private func refreshSonyNCASM(using client: SonyRFCOMMClient) async {
+        guard let raw = try? await client.send(
+            payload: [SonyMDRCommand.ncasmGetParam, 0x17],
+            expectResponseCmd: SonyMDRCommand.ncasmRetParam
+        ), let state = SonyProtocolParser.parseNCASM(raw) else {
+            return
+        }
+        store.noiseMode = state.mode
+        store.ambientLevel = state.ambientLevel
+        store.focusOnVoice = state.focusOnVoice
+    }
+
+    private func applySonyBatteryUpdate(_ update: SonyBatteryUpdate) {
+        switch update {
+        case .single(let reading):
+            store.formFactor = .overEar
+            store.applySingleBattery(reading)
+            checkLowBatteryIfNeeded()
+        case .leftRight(let left, let right):
+            store.formFactor = .tws
+            store.applyBattery(BatterySnapshot(left: left, right: right, caseBox: nil))
+            checkLowBatteryIfNeeded()
+        case .cradle(let box):
+            store.applyBattery(BatterySnapshot(left: nil, right: nil, caseBox: box))
+        }
+    }
+
+    private func handleSonyUnsolicited(_ payload: [UInt8]) {
+        guard let cmd = payload.first else { return }
+        switch cmd {
+        case SonyMDRCommand.batteryNtfyParam, SonyMDRCommand.batteryRetParam:
+            if let update = SonyProtocolParser.parseBattery(payload) {
+                applySonyBatteryUpdate(update)
+            }
+        case SonyMDRCommand.ncasmNtfyParam, SonyMDRCommand.ncasmRetParam:
+            if let state = SonyProtocolParser.parseNCASM(payload) {
+                store.noiseMode = state.mode
+                store.ambientLevel = state.ambientLevel
+                store.focusOnVoice = state.focusOnVoice
+            }
+        case SonyMDRCommand.eqNtfyParam, SonyMDRCommand.eqRetParam:
+            if let preset = SonyProtocolParser.parseEQPreset(payload) {
+                store.sonyEQPreset = preset
+            }
+        case SonyMDRCommand.audioNtfyParam, SonyMDRCommand.audioRetParam:
+            if let parsed = SonyProtocolParser.parseAudioParam(payload) {
+                if parsed.paramType == 0x00, let q = SonyConnectionQuality(rawValue: parsed.value) {
+                    store.sonyConnectionQuality = q
+                } else if parsed.paramType == 0x01 {
+                    store.sonyDSEE = (parsed.value != 0)
+                }
+            }
+        case SonyMDRCommand.t2MultipointNtfyParam, SonyMDRCommand.t2MultipointRetParam:
+            if let enabled = SonyProtocolParser.parseMultipointSwitch(payload) {
+                store.dualConnection = enabled
+            }
+        default:
+            break
+        }
+    }
+
     private func teardownControlLink(hidePopup: Bool) {
         connectTask?.cancel()
         connectTask = nil
@@ -361,6 +746,8 @@ public final class BluetoothMonitor: NSObject {
         pollTask = nil
         client?.close()
         client = nil
+        sonyClient?.close()
+        sonyClient = nil
         announcedCurrentLink = false
         lastKnownLidClosed = nil
         lowBatteryTracker.reset()
@@ -375,11 +762,17 @@ public final class BluetoothMonitor: NSObject {
         pollTask?.cancel()
         pollTask = nil
         client = nil
+        sonyClient = nil
         announcedCurrentLink = false
         lastKnownLidClosed = true
         store.isLidOpen = false
         store.linkPhase = .disconnected
         onLidClosed?()
+
+        // 如果经典蓝牙仍在线（例如耳机短暂回收了空闲 RFCOMM 通道），静默重连一次控制通道
+        if let dev = pairedDevice, dev.isConnected() {
+            startControlLink(for: dev, announceOnSuccess: false)
+        }
     }
 
     // MARK: - 标准协议握手、能力自适应、事件订阅与轮询
@@ -455,7 +848,13 @@ public final class BluetoothMonitor: NSObject {
 
     private func checkLowBatteryIfNeeded() {
         guard store.enableLowBatteryAlert else { return }
-        if let message = lowBatteryTracker.evaluate(left: store.leftBattery, right: store.rightBattery) {
+        let message: String?
+        if store.formFactor == .overEar {
+            message = lowBatteryTracker.evaluateSingle(store.singleBattery)
+        } else {
+            message = lowBatteryTracker.evaluate(left: store.leftBattery, right: store.rightBattery)
+        }
+        if let message {
             store.showNotice(message, duration: 4.5)
             onLowBatteryAlert?()
         }
@@ -517,8 +916,14 @@ public final class BluetoothMonitor: NSObject {
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
-                guard !Task.isCancelled, let self, let client = self.client, client.isOpen else { return }
-                await self.refreshBattery(using: client)
+                guard !Task.isCancelled, let self else { return }
+                if let sony = self.sonyClient, sony.isOpen {
+                    await self.refreshSonyBattery(using: sony)
+                } else if let client = self.client, client.isOpen {
+                    await self.refreshBattery(using: client)
+                } else {
+                    return
+                }
             }
         }
     }

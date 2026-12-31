@@ -110,31 +110,58 @@ public struct AirPodsCardView: View {
     public var onSelectNoiseMode: (NoiseControlMode) -> Void
     public var onHoverChanged: (Bool) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var floatPhase: Bool = false
 
     private var activeThemeImageURL: URL? {
-        ThemeAssetResolver.imageURL(for: store.popupTheme, customPath: store.customThemeImagePath)
+        if store.formFactor == .overEar {
+            guard store.overEarTheme == .custom,
+                  !store.overEarCustomThemeImagePath.isEmpty,
+                  FileManager.default.fileExists(atPath: store.overEarCustomThemeImagePath) else {
+                return nil
+            }
+            return URL(fileURLWithPath: store.overEarCustomThemeImagePath)
+        }
+        return ThemeAssetResolver.imageURL(for: store.popupTheme, customPath: store.customThemeImagePath)
     }
 
     private var usesImageTheme: Bool {
         activeThemeImageURL != nil
     }
 
+    private var usesOverEarStyledBackdrop: Bool {
+        store.formFactor == .overEar && !usesImageTheme && store.overEarTheme != .glass
+    }
+
     private var isLightImageTheme: Bool {
-        usesImageTheme && store.popupTheme.isLightTheme
+        if store.formFactor == .overEar {
+            if usesImageTheme { return false }
+            return store.overEarTheme.isLightBackdrop
+        }
+        return usesImageTheme && store.popupTheme.isLightTheme
     }
 
     private var primaryTextColor: Color {
-        guard usesImageTheme else { return .primary }
-        return isLightImageTheme ? Color(white: 0.10) : .white
+        if usesImageTheme || usesOverEarStyledBackdrop {
+            return isLightImageTheme ? Color(white: 0.10) : .white
+        }
+        return .primary
     }
 
     private var secondaryTextColor: Color {
-        guard usesImageTheme else { return .secondary }
-        return isLightImageTheme ? Color(white: 0.34) : Color.white.opacity(0.75)
+        if usesImageTheme || usesOverEarStyledBackdrop {
+            return isLightImageTheme ? Color(white: 0.36) : Color.white.opacity(0.72)
+        }
+        return .secondary
     }
 
     private var accentColorForTheme: Color {
+        if store.formFactor == .overEar {
+            if store.overEarTheme == .auroraBlue {
+                return Color(red: 0.28, green: 0.56, blue: 0.98)
+            }
+            return Color.accentColor
+        }
         if store.popupTheme == .cozyCat {
             return Color(red: 0.86, green: 0.45, blue: 0.16)
         }
@@ -160,16 +187,24 @@ public struct AirPodsCardView: View {
                     startPoint: .top,
                     endPoint: .bottom
                 )
+            } else if usesOverEarStyledBackdrop {
+                overEarBackdropGradient
             }
 
             VStack(spacing: 12) {
                 headerView
                 if usesImageTheme {
                     Spacer(minLength: 112)
+                } else if store.formFactor == .overEar {
+                    overEarIllustration
                 } else {
                     earbudsIllustration
                 }
-                batteryRow
+                if store.formFactor == .overEar {
+                    overEarBatteryCard
+                } else {
+                    batteryRow
+                }
                 if let notice = store.transientNotice {
                     HStack(spacing: 5) {
                         Image(systemName: "info.circle.fill")
@@ -232,7 +267,11 @@ public struct AirPodsCardView: View {
                     Circle()
                         .fill(store.isConnectedClassic ? Color.green : Color.blue)
                         .frame(width: 6, height: 6)
-                    Text(store.isConnectedClassic ? "已连接到这台 Mac" : "已开盒 · 准备连接")
+                    Text(
+                        store.isConnectedClassic
+                            ? "已连接到这台 Mac"
+                            : (store.formFactor == .overEar ? "头戴耳机 · 准备连接" : "已开盒 · 准备连接")
+                    )
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(secondaryTextColor)
                 }
@@ -257,6 +296,184 @@ public struct AirPodsCardView: View {
 
     private var displayTitle: String {
         store.deviceName.isEmpty ? "BudsPop" : store.deviceName
+    }
+
+    @ViewBuilder
+    private var overEarBackdropGradient: some View {
+        switch store.overEarTheme {
+        case .studioWhite:
+            LinearGradient(
+                colors: [
+                    Color(red: 0.96, green: 0.97, blue: 0.99),
+                    Color(red: 0.90, green: 0.92, blue: 0.96)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        case .obsidian:
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.11, green: 0.12, blue: 0.15),
+                        Color(red: 0.06, green: 0.07, blue: 0.09)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                RadialGradient(
+                    colors: [Color.white.opacity(0.08), Color.clear],
+                    center: .top,
+                    startRadius: 10,
+                    endRadius: 210
+                )
+            }
+        case .auroraBlue:
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.09, green: 0.16, blue: 0.34),
+                        Color(red: 0.08, green: 0.11, blue: 0.22),
+                        Color(red: 0.14, green: 0.10, blue: 0.26)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                RadialGradient(
+                    colors: [Color(red: 0.26, green: 0.54, blue: 0.98).opacity(0.28), Color.clear],
+                    center: .top,
+                    startRadius: 12,
+                    endRadius: 200
+                )
+            }
+        case .glass, .custom:
+            Color.clear
+        }
+    }
+
+    // MARK: - 原生毛玻璃/氛围主题下的头戴式纯矢量插画（深浅色自适应）
+    private var overEarIllustration: some View {
+        let finish: OverEarFinish = {
+            switch store.overEarTheme {
+            case .obsidian: return .obsidianBlack
+            case .auroraBlue: return .moonlightSilver
+            case .studioWhite: return .pearlWhite
+            case .glass, .custom: return colorScheme == .dark ? .moonlightSilver : .pearlWhite
+            }
+        }()
+        let glowColor: Color = {
+            switch store.overEarTheme {
+            case .auroraBlue: return Color(red: 0.30, green: 0.62, blue: 1.0).opacity(0.28)
+            case .obsidian: return Color.white.opacity(0.10)
+            case .studioWhite: return Color.black.opacity(0.08)
+            case .glass, .custom: return Color.accentColor.opacity(colorScheme == .dark ? 0.22 : 0.13)
+            }
+        }()
+
+        return ZStack {
+            Ellipse()
+                .fill(
+                    RadialGradient(
+                        colors: [glowColor, Color.clear],
+                        center: .center,
+                        startRadius: 10,
+                        endRadius: 92
+                    )
+                )
+                .frame(width: 210, height: 66)
+                .offset(y: 38)
+
+            OverEarHeadphoneGraphic(finish: finish)
+                .scaleEffect(0.86)
+                .offset(y: floatPhase ? -3 : 3)
+        }
+        .frame(height: 128)
+    }
+
+    // MARK: - 头戴式横向单电卡片（样式 A：经典通透）
+    private var overEarBatteryCard: some View {
+        let reading = store.singleBattery
+        let ringColor: Color = {
+            guard let r = reading else { return Color.secondary.opacity(0.3) }
+            if r.level <= 15 { return .red }
+            if r.level <= 25 { return .orange }
+            return .green
+        }()
+        let cardFill: Color = {
+            if usesImageTheme || usesOverEarStyledBackdrop {
+                return isLightImageTheme ? Color.white.opacity(0.78) : Color.white.opacity(0.10)
+            }
+            return Color.primary.opacity(0.055)
+        }()
+        let statusDesc: String = {
+            var parts: [String] = []
+            if store.capabilities.supportsANC {
+                if store.noiseMode == .transparency && store.capabilities.supportsAmbientLevel {
+                    parts.append("环境声 \(store.ambientLevel)/20")
+                } else {
+                    parts.append(store.noiseMode == .off ? "噪声控制已关" : "\(store.noiseMode.title)中")
+                }
+            }
+            if let fw = store.firmwareVersion, !fw.isEmpty {
+                parts.append("固件 \(fw)")
+            }
+            return parts.isEmpty ? "已连接" : parts.joined(separator: " · ")
+        }()
+
+        return HStack(spacing: 14) {
+            ZStack {
+                Circle()
+                    .stroke(primaryTextColor.opacity(0.14), lineWidth: 4.5)
+                if let r = reading {
+                    Circle()
+                        .trim(from: 0, to: CGFloat(r.level) / 100.0)
+                        .stroke(ringColor, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.easeOut(duration: 0.35), value: r.level)
+                }
+                Image(systemName: reading?.isCharging == true ? "bolt.fill" : "headphones")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(reading?.isCharging == true ? .green : primaryTextColor)
+            }
+            .frame(width: 40, height: 40)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("耳机电量")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(secondaryTextColor)
+                Text(statusDesc)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(primaryTextColor.opacity(0.86))
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 6)
+
+            if let r = reading {
+                HStack(alignment: .firstTextBaseline, spacing: 1) {
+                    Text("\(r.level)")
+                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .foregroundStyle(primaryTextColor)
+                        .monospacedDigit()
+                    Text("%")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(secondaryTextColor)
+                }
+            } else {
+                Text("--")
+                    .font(.system(size: 20, weight: .medium, design: .rounded))
+                    .foregroundStyle(secondaryTextColor)
+            }
+        }
+        .padding(.horizontal, 15)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(cardFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.white.opacity(usesImageTheme ? (isLightImageTheme ? 0.85 : 0.18) : 0.0), lineWidth: 0.6)
+        )
     }
 
     // MARK: - 原生毛玻璃模式下的矢量耳机插画
@@ -330,8 +547,8 @@ public struct AirPodsCardView: View {
         HStack(spacing: 6) {
             ForEach(visibleNoiseModes) { mode in
                 let active = (store.noiseMode == mode)
-                let inactiveFill: Color = usesImageTheme
-                    ? (isLightImageTheme ? Color.black.opacity(0.08) : Color.black.opacity(0.42))
+                let inactiveFill: Color = (usesImageTheme || usesOverEarStyledBackdrop)
+                    ? (isLightImageTheme ? Color.black.opacity(0.07) : Color.white.opacity(0.12))
                     : Color.primary.opacity(0.06)
 
                 Button(action: { onSelectNoiseMode(mode) }) {
@@ -352,8 +569,8 @@ public struct AirPodsCardView: View {
 
     // MARK: - 底部快捷连接按钮
     private var footerActionBar: some View {
-        let connectedFill: Color = usesImageTheme
-            ? (isLightImageTheme ? Color.black.opacity(0.09) : Color.white.opacity(0.14))
+        let connectedFill: Color = (usesImageTheme || usesOverEarStyledBackdrop)
+            ? (isLightImageTheme ? Color.black.opacity(0.08) : Color.white.opacity(0.14))
             : Color.primary.opacity(0.09)
 
         return Button(action: onToggleConnect) {
@@ -395,7 +612,7 @@ public struct NotchCapsuleView: View {
                     Circle()
                         .fill(Color.green.opacity(0.18))
                         .frame(width: 36, height: 36)
-                    Image(systemName: "airpodspro.chargingcase.wireless")
+                    Image(systemName: store.formFactor == .overEar ? "headphones" : "airpodspro.chargingcase.wireless")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.primary)
                 }
@@ -416,10 +633,14 @@ public struct NotchCapsuleView: View {
 
                 Spacer(minLength: 4)
 
-                HStack(spacing: 8) {
-                    compactBadge(label: "L", reading: store.leftBattery, isStale: false)
-                    compactBadge(label: "盒", reading: store.caseBattery, isStale: store.isCaseBatteryStale)
-                    compactBadge(label: "R", reading: store.rightBattery, isStale: false)
+                if store.formFactor == .overEar {
+                    overEarNotchBadge(reading: store.singleBattery)
+                } else {
+                    HStack(spacing: 8) {
+                        compactBadge(label: "L", reading: store.leftBattery, isStale: false)
+                        compactBadge(label: "盒", reading: store.caseBattery, isStale: store.isCaseBatteryStale)
+                        compactBadge(label: "R", reading: store.rightBattery, isStale: false)
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -455,6 +676,227 @@ public struct NotchCapsuleView: View {
         }
         .opacity(isStale ? 0.55 : 1.0)
         .frame(minWidth: 34)
+    }
+
+    private func overEarNotchBadge(reading: BatteryReading?) -> some View {
+        let color: Color = {
+            guard let r = reading else { return .secondary }
+            if r.level <= 15 { return .red }
+            if r.level <= 25 { return .orange }
+            return .green
+        }()
+
+        return HStack(spacing: 7) {
+            ZStack {
+                Circle()
+                    .stroke(Color.primary.opacity(0.16), lineWidth: 2.6)
+                if let r = reading {
+                    Circle()
+                        .trim(from: 0, to: CGFloat(r.level) / 100.0)
+                        .stroke(color, style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+            }
+            .frame(width: 18, height: 18)
+
+            if let r = reading {
+                Text("\(r.level)%")
+                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(.primary)
+                    .monospacedDigit()
+            } else {
+                Text("--")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.trailing, 2)
+    }
+}
+
+// MARK: - 头戴式纯矢量图形（多配色自适应，零外部素材依赖）
+private enum OverEarFinish {
+    case pearlWhite
+    case moonlightSilver
+    case obsidianBlack
+}
+
+private struct OverEarHeadphoneGraphic: View {
+    let finish: OverEarFinish
+
+    private var shellLight: Color {
+        switch finish {
+        case .pearlWhite: Color(white: 0.98)
+        case .moonlightSilver: Color(white: 0.94)
+        case .obsidianBlack: Color(red: 0.30, green: 0.32, blue: 0.36)
+        }
+    }
+    private var shellMid: Color {
+        switch finish {
+        case .pearlWhite: Color(white: 0.86)
+        case .moonlightSilver: Color(white: 0.78)
+        case .obsidianBlack: Color(red: 0.19, green: 0.21, blue: 0.24)
+        }
+    }
+    private var shellDark: Color {
+        switch finish {
+        case .pearlWhite: Color(white: 0.70)
+        case .moonlightSilver: Color(white: 0.56)
+        case .obsidianBlack: Color(red: 0.11, green: 0.12, blue: 0.15)
+        }
+    }
+    private var padOuter: Color {
+        switch finish {
+        case .pearlWhite: Color(white: 0.91)
+        case .moonlightSilver: Color(white: 0.84)
+        case .obsidianBlack: Color(red: 0.22, green: 0.23, blue: 0.26)
+        }
+    }
+    private var padInner: Color {
+        switch finish {
+        case .pearlWhite: Color(white: 0.54)
+        case .moonlightSilver: Color(white: 0.36)
+        case .obsidianBlack: Color(white: 0.06)
+        }
+    }
+    private var strokeColor: Color {
+        switch finish {
+        case .pearlWhite: Color.black.opacity(0.14)
+        case .moonlightSilver: Color.white.opacity(0.32)
+        case .obsidianBlack: Color.white.opacity(0.22)
+        }
+    }
+    private var accentMic: Color {
+        switch finish {
+        case .pearlWhite: Color(white: 0.52)
+        case .moonlightSilver: Color(white: 0.42)
+        case .obsidianBlack: Color(white: 0.56)
+        }
+    }
+    private var isDarkFinish: Bool { finish != .pearlWhite }
+
+    var body: some View {
+        ZStack {
+            Ellipse()
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            (isDarkFinish ? Color.black.opacity(0.45) : Color.black.opacity(0.18)),
+                            Color.clear
+                        ],
+                        center: .center,
+                        startRadius: 6,
+                        endRadius: 62
+                    )
+                )
+                .frame(width: 118, height: 26)
+                .offset(y: 66)
+
+            // 后侧左耳罩（3/4 立体景深）
+            ZStack {
+                Ellipse()
+                    .fill(LinearGradient(colors: [shellMid, shellDark], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 50, height: 64)
+                    .overlay(Ellipse().stroke(strokeColor, lineWidth: 0.8))
+
+                Ellipse()
+                    .fill(LinearGradient(colors: [padOuter, shellMid], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: 44, height: 58)
+                    .offset(x: 5, y: 1)
+
+                Ellipse()
+                    .fill(LinearGradient(colors: [padInner.opacity(0.75), padInner.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 24, height: 36)
+                    .offset(x: 7, y: 1)
+            }
+            .rotationEffect(.degrees(-14))
+            .offset(x: -26, y: 26)
+
+            // 顶部圆弧头梁
+            OverEarHeadbandArchShape()
+                .stroke(
+                    LinearGradient(colors: [shellDark, shellLight, shellMid, shellLight], startPoint: .leading, endPoint: .trailing),
+                    style: StrokeStyle(lineWidth: 15, lineCap: .round, lineJoin: .round)
+                )
+                .frame(width: 102, height: 112)
+                .offset(x: 0, y: -12)
+
+            OverEarHeadbandArchShape()
+                .stroke(
+                    LinearGradient(colors: [Color.white.opacity(isDarkFinish ? 0.35 : 0.75), Color.clear], startPoint: .top, endPoint: .bottom),
+                    style: StrokeStyle(lineWidth: 4.5, lineCap: .round)
+                )
+                .frame(width: 96, height: 106)
+                .offset(x: 0, y: -15)
+
+            // 右侧转轴衔接件
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(LinearGradient(colors: [shellLight, shellMid], startPoint: .leading, endPoint: .trailing))
+                .frame(width: 12, height: 28)
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(strokeColor, lineWidth: 0.7))
+                .rotationEffect(.degrees(-10))
+                .offset(x: 42, y: -2)
+
+            // 前侧主耳罩
+            ZStack {
+                Ellipse()
+                    .fill(LinearGradient(colors: [padOuter, shellDark.opacity(0.85)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 56, height: 70)
+                    .offset(x: -7, y: 2)
+                    .overlay(Ellipse().stroke(strokeColor, lineWidth: 0.8).offset(x: -7, y: 2))
+
+                Ellipse()
+                    .fill(LinearGradient(colors: [shellLight, shellMid, shellDark.opacity(0.88)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 56, height: 68)
+                    .shadow(color: Color.black.opacity(isDarkFinish ? 0.35 : 0.16), radius: 6, x: -3, y: 4)
+                    .overlay(
+                        Ellipse()
+                            .stroke(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(isDarkFinish ? 0.45 : 0.9), strokeColor],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 1.1
+                            )
+                    )
+
+                Ellipse()
+                    .stroke(strokeColor.opacity(0.7), lineWidth: 0.9)
+                    .frame(width: 44, height: 54)
+                    .offset(x: 2, y: 1)
+
+                Capsule(style: .continuous)
+                    .fill(accentMic)
+                    .frame(width: 4.5, height: 11)
+                    .overlay(Capsule(style: .continuous).stroke(Color.white.opacity(0.35), lineWidth: 0.5))
+                    .rotationEffect(.degrees(8))
+                    .offset(x: 7, y: -18)
+            }
+            .rotationEffect(.degrees(12))
+            .offset(x: 20, y: 28)
+        }
+        .frame(width: 146, height: 146)
+    }
+}
+
+private struct OverEarHeadbandArchShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let w = rect.width
+        let h = rect.height
+        p.move(to: CGPoint(x: w * 0.14, y: h * 0.72))
+        p.addCurve(
+            to: CGPoint(x: w * 0.54, y: h * 0.06),
+            control1: CGPoint(x: w * 0.02, y: h * 0.28),
+            control2: CGPoint(x: w * 0.24, y: h * 0.04)
+        )
+        p.addCurve(
+            to: CGPoint(x: w * 0.88, y: h * 0.68),
+            control1: CGPoint(x: w * 0.84, y: h * 0.08),
+            control2: CGPoint(x: w * 0.96, y: h * 0.34)
+        )
+        return p
     }
 }
 

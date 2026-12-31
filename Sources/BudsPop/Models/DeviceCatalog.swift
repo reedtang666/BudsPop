@@ -4,12 +4,32 @@ public struct EarbudCapabilities: Equatable, Sendable {
     public var supportsANC: Bool = true
     public var supportsAdaptiveANC: Bool = true
     public var supportsNoiseDepth: Bool = true
+    public var supportsAmbientLevel: Bool = false
+    public var supportsSonyEQ: Bool = false
+    public var supportsSonyDSEE: Bool = false
+    public var supportsSonyConnectionQuality: Bool = false
+    public var supportsRemotePowerOff: Bool = false
     public var supportsSpatialAudio: Bool = true
     public var supportsGameMode: Bool = true
     public var supportsWearDetection: Bool = true
     public var supportsMultiConnect: Bool = true
 
     public static let full = EarbudCapabilities()
+
+    public static let sonyOverEar = EarbudCapabilities(
+        supportsANC: true,
+        supportsAdaptiveANC: false,
+        supportsNoiseDepth: false,
+        supportsAmbientLevel: true,
+        supportsSonyEQ: true,
+        supportsSonyDSEE: true,
+        supportsSonyConnectionQuality: true,
+        supportsRemotePowerOff: true,
+        supportsSpatialAudio: false,
+        supportsGameMode: false,
+        supportsWearDetection: false,
+        supportsMultiConnect: true
+    )
 
     /// 结合 0x0100 能力位图与 0x0103 Product ID 计算该副耳机的真实能力
     public static func resolve(capabilityBitmap: [UInt8], productID: String?) -> EarbudCapabilities {
