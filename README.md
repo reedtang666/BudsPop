@@ -65,6 +65,15 @@ Built natively with SwiftUI and AppKit to match macOS Control Center — three f
   - **Sony (MDR v2)**: ANC / Ambient Sound (1–20 level slider + Focus on Voice) / Off, 9 EQ presets, DSEE upscaling, Bluetooth Connection Quality (Sound Quality / Stable Connection), Dual-Device Multipoint switch, and Remote Power Off with confirmation.
 - **Unobtrusive Desktop Workflow** — Fullscreen Do Not Disturb, deduplicated low-battery alerts (20% / 10%), zero-permission Carbon global shortcuts (**`⌘⇧E`** to show/hide popup, **`⌘⇧N`** to toggle ANC ↔ Ambient/Transparency), native Launch at Login (`SMAppService`), and built-in update checker.
 
+## Global Shortcuts
+
+Powered by native macOS Carbon `RegisterEventHotKey` with **zero Accessibility permission required** (toggleable in Settings):
+
+| Shortcut | Action |
+| :--- | :--- |
+| **`⌘ ⇧ E`** | Show / hide the battery popup anytime |
+| **`⌘ ⇧ N`** | Instantly toggle **ANC ↔ Ambient / Transparency** (works on both Oplus & Sony) |
+
 ## Supported Models
 
 Hardware-verified end-to-end on **OPPO Enco Free4 (Dynaudio Edition)** and **Sony WH-CH720N (FW 1.1.4)**. Any OPPO / OnePlus / realme earbud supporting Oplus RFCOMM and modern **Sony MDR v2** headphones (excluding legacy v1 models like XM3) work automatically:

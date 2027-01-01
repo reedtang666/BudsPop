@@ -326,49 +326,32 @@ public final class UpdateManager: ObservableObject {
                 req.timeoutInterval = 120
                 req.setValue("BudsPop/\(self.currentVersionString)", forHTTPHeaderField: "User-Agent")
 
-                let (bytes, response) = try await URLSession.shared.bytes(for: req)
-                guard let http = response as? HTTPURLResponse, (200 ... 299).contains(http.statusCode) else {
-                    throw NSError(domain: "BudsPopUpdate", code: -2, userInfo: [NSLocalizedDescriptionKey: "下载安装包失败"])
-                }
-
-                let expectedTotal = max(response.expectedContentLength, release.dmgSizeBytes ?? 0)
-                FileManager.default.createFile(atPath: tmpURL.path, contents: nil)
-                let handle = try FileHandle(forWritingTo: tmpURL)
-                defer { try? handle.close() }
-
-                var hasher = SHA256()
-                var buffer = Data()
-                buffer.reserveCapacity(64 * 1024)
-                var received: Int64 = 0
-                var lastReport = Date.distantPast
-
-                for try await byte in bytes {
-                    try Task.checkCancellation()
-                    buffer.append(byte)
-                    if buffer.count >= 32 * 1024 {
-                        try handle.write(contentsOf: buffer)
-                        hasher.update(data: buffer)
-                        received += Int64(buffer.count)
-                        buffer.removeAll(keepingCapacity: true)
-
-                        let now = Date()
-                        if now.timeIntervalSince(lastReport) >= 0.08 {
-                            lastReport = now
-                            let pct = expectedTotal > 0 ? min(1.0, Double(received) / Double(expectedTotal)) : 0
-                            self.phase = .downloading(release, progress: pct, receivedBytes: received, totalBytes: expectedTotal)
+                let fallbackTotal = release.dmgSizeBytes ?? 0
+                try await Self.downloadFileWithProgress(
+                    request: req,
+                    destinationURL: tmpURL,
+                    fallbackTotalBytes: fallbackTotal,
+                    onProgress: { [weak self] received, total in
+                        Task { @MainActor [weak self] in
+                            guard let self else { return }
+                            let denom = max(total, fallbackTotal)
+                            let pct = denom > 0 ? min(1.0, Double(received) / Double(denom)) : 0
+                            self.phase = .downloading(
+                                release,
+                                progress: pct,
+                                receivedBytes: received,
+                                totalBytes: denom
+                            )
                         }
                     }
-                }
-                if !buffer.isEmpty {
-                    try handle.write(contentsOf: buffer)
-                    hasher.update(data: buffer)
-                    received += Int64(buffer.count)
-                }
-                try handle.close()
+                )
+                try Task.checkCancellation()
 
-                // 若 Release 附带 SHA256SUMS.txt，则做完整性校验
+                // 若 Release 附带 SHA256SUMS.txt，则做完整性校验（后台 64KB 流式哈希）
                 if let shaURL = release.sha256SumsURL, let fileName = release.dmgName {
-                    let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+                    let digest = try await Task.detached(priority: .userInitiated) {
+                        try Self.sha256Hex(of: tmpURL)
+                    }.value
                     if let (shaData, shaResp) = try? await URLSession.shared.data(from: shaURL),
                        let shaHTTP = shaResp as? HTTPURLResponse,
                        (200 ... 299).contains(shaHTTP.statusCode),
@@ -395,6 +378,143 @@ public final class UpdateManager: ObservableObject {
                 self.phase = .failed("下载更新失败：\(error.localizedDescription)")
             }
         }
+    }
+
+    /// 基于原生 URLSessionDownloadTask 的大块落盘下载（避免 @MainActor 上逐字节 AsyncBytes 调度开销）
+    private nonisolated static func downloadFileWithProgress(
+        request: URLRequest,
+        destinationURL: URL,
+        fallbackTotalBytes: Int64,
+        onProgress: @escaping @Sendable (Int64, Int64) -> Void
+    ) async throws {
+        final class Delegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+            let destinationURL: URL
+            let fallbackTotalBytes: Int64
+            let onProgress: @Sendable (Int64, Int64) -> Void
+            private let lock = NSLock()
+            private var continuation: CheckedContinuation<Void, Error>?
+            private var lastReport = Date.distantPast
+            private var movedSuccessfully = false
+
+            init(
+                destinationURL: URL,
+                fallbackTotalBytes: Int64,
+                onProgress: @escaping @Sendable (Int64, Int64) -> Void
+            ) {
+                self.destinationURL = destinationURL
+                self.fallbackTotalBytes = fallbackTotalBytes
+                self.onProgress = onProgress
+            }
+
+            func attach(_ cont: CheckedContinuation<Void, Error>) {
+                lock.lock()
+                continuation = cont
+                lock.unlock()
+            }
+
+            private func finish(_ result: Result<Void, Error>) {
+                lock.lock()
+                let cont = continuation
+                continuation = nil
+                lock.unlock()
+                cont?.resume(with: result)
+            }
+
+            func urlSession(
+                _ session: URLSession,
+                downloadTask: URLSessionDownloadTask,
+                didWriteData bytesWritten: Int64,
+                totalBytesWritten: Int64,
+                totalBytesExpectedToWrite: Int64
+            ) {
+                let now = Date()
+                let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : fallbackTotalBytes
+                let shouldReport = (now.timeIntervalSince(lastReport) >= 0.08) || (expected > 0 && totalBytesWritten >= expected)
+                if shouldReport {
+                    lastReport = now
+                    onProgress(totalBytesWritten, expected)
+                }
+            }
+
+            func urlSession(
+                _ session: URLSession,
+                downloadTask: URLSessionDownloadTask,
+                didFinishDownloadingTo location: URL
+            ) {
+                if let http = downloadTask.response as? HTTPURLResponse,
+                   !(200 ... 299).contains(http.statusCode)
+                {
+                    finish(.failure(NSError(
+                        domain: "BudsPopUpdate",
+                        code: http.statusCode,
+                        userInfo: [NSLocalizedDescriptionKey: "下载安装包失败 (HTTP \(http.statusCode))"]
+                    )))
+                    return
+                }
+                do {
+                    try? FileManager.default.removeItem(at: destinationURL)
+                    try FileManager.default.moveItem(at: location, to: destinationURL)
+                    movedSuccessfully = true
+                    let expected = max(downloadTask.countOfBytesExpectedToReceive, fallbackTotalBytes)
+                    let finalBytes = max(downloadTask.countOfBytesReceived, expected)
+                    onProgress(finalBytes, max(expected, finalBytes))
+                    finish(.success(()))
+                } catch {
+                    finish(.failure(error))
+                }
+            }
+
+            func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+                if let error {
+                    let nsErr = error as NSError
+                    if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+                        finish(.failure(CancellationError()))
+                    } else {
+                        finish(.failure(error))
+                    }
+                } else if !movedSuccessfully {
+                    finish(.failure(NSError(
+                        domain: "BudsPopUpdate",
+                        code: -2,
+                        userInfo: [NSLocalizedDescriptionKey: "下载安装包未完成"]
+                    )))
+                }
+                session.finishTasksAndInvalidate()
+            }
+        }
+
+        let delegate = Delegate(
+            destinationURL: destinationURL,
+            fallbackTotalBytes: fallbackTotalBytes,
+            onProgress: onProgress
+        )
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 300
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        let task = session.downloadTask(with: request)
+
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                delegate.attach(cont)
+                task.resume()
+            }
+        } onCancel: {
+            task.cancel()
+            session.invalidateAndCancel()
+        }
+    }
+
+    private nonisolated static func sha256Hex(of fileURL: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: fileURL)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while true {
+            let chunk = try handle.read(upToCount: 64 * 1024) ?? Data()
+            if chunk.isEmpty { break }
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     public func skipCurrentAvailableVersion() {
